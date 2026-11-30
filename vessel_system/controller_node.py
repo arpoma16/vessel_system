@@ -5,7 +5,7 @@ from nav_msgs.msg import Odometry
 from geometry_msgs.msg import Point, Wrench
 import math
 
-from .surface_models import declare_model
+from .surface_models import declare_model, model_namespace
 
 class ControllerNode(Node):
     def __init__(self):
@@ -15,6 +15,7 @@ class ControllerNode(Node):
         self.lon_ref = -6.263074
 
         model, profile = declare_model(self)
+        namespace = model_namespace(model)
         for name in ('mass', 'xU', 'xUabsU', 'nR', 'nRabsR', 'kp_surge',
                      'kd_surge', 'kp_yaw', 'kd_yaw', 'max_speed', 'use_gps'):
             setattr(self, name, self.declare_parameter(name, profile[name]).value)
@@ -53,12 +54,12 @@ class ControllerNode(Node):
         
         # Sottoscrizioni
         if self.use_gps:
-            gps_topic = self.declare_parameter('gps_topic', f'/{model}/gps/fix').value
+            gps_topic = self.declare_parameter('gps_topic', f'/{namespace}/gps/fix').value
             self.gps_sub = self.create_subscription(NavSatFix, gps_topic, self.gps_callback, 10)
-        odom_topic = self.declare_parameter('odom_topic', f'/model/{model}/odometry').value
+        odom_topic = self.declare_parameter('odom_topic', f'/{namespace}/odometry').value
         self.odom_sub = self.create_subscription(Odometry, odom_topic, self.odom_callback, 10)
-        self.target_sub = self.create_subscription(Point, 'target_waypoint', self.target_callback, 10)
-        self.wrench_pub = self.create_publisher(Wrench, 'commanded_wrench', 10)
+        self.target_sub = self.create_subscription(Point, f'/{namespace}/target_waypoint', self.target_callback, 10)
+        self.wrench_pub = self.create_publisher(Wrench, f'/{namespace}/commanded_wrench', 10)
         
         self.timer = self.create_timer(self.dt, self.control_loop)
 

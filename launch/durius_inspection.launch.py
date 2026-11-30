@@ -36,7 +36,7 @@ def generate_launch_description():
 
     def nautilus_node(executable, **parameters):
         return Node(
-            package='vessel_system', executable=executable, namespace='nautilus_vessel',
+            package='vessel_system', executable=executable, namespace='nautilus',
             parameters=[{'use_sim_time': True, 'model': 'nautilus_vessel', **parameters}],
             output='screen',
         )

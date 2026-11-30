@@ -7,13 +7,14 @@ from geometry_msgs.msg import Wrench
 import rclpy
 from rclpy.node import Node
 
-from .surface_models import declare_model
+from .surface_models import declare_model, model_namespace
 
 
 class ControlAllocatorNode(Node):
     def __init__(self):
         super().__init__('control_allocator_node')
         model, profile = declare_model(self)
+        namespace = model_namespace(model)
         for name in ('lever_arm', 'forward_thrust', 'reverse_thrust'):
             value = self.declare_parameter(name, profile[name]).value
             if not math.isfinite(value) or value <= 0:
@@ -22,10 +23,10 @@ class ControlAllocatorNode(Node):
 
         self.preserve_surge = self.declare_parameter('preserve_surge', False).value
         actuator_topic = self.declare_parameter(
-            'actuator_topic', f'/{model}/command/motor_speed').value
+            'actuator_topic', f'/{namespace}/command/motor_speed').value
         self.motor_pub = self.create_publisher(Actuators, actuator_topic, 10)
         self.wrench_sub = self.create_subscription(
-            Wrench, 'commanded_wrench', self.wrench_callback, 10)
+            Wrench, f'/{namespace}/commanded_wrench', self.wrench_callback, 10)
 
     def thrust_to_command(self, thrust):
         full_scale = self.forward_thrust if thrust >= 0 else self.reverse_thrust

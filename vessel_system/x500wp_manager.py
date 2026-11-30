@@ -62,7 +62,7 @@ class X500WaypointManager(Node):
         self.takeoff_released = max(self.takeoff_bow_radius, self.takeoff_vessel_radius) <= 0.0
         if not self.takeoff_released:
             self.create_subscription(
-                Odometry, '/model/vessel_v2/odometry', self.vessel_odom_callback, 10,
+                Odometry, '/vessel_v2/odometry', self.vessel_odom_callback, 10,
             )
         self.takeoff_done = False
         self.finished = False
@@ -97,7 +97,7 @@ class X500WaypointManager(Node):
 
         if self.declare_parameter('use_odometry', False).value:
             self.position_sub = self.create_subscription(
-                Odometry, '/model/x500/odometry', self.odom_callback, 10)
+                Odometry, '/x500/odometry', self.odom_callback, 10)
         else:
             self.position_sub = self.create_subscription(
                 NavSatFix, '/x500/gps/fix', self.gps_callback, 10)

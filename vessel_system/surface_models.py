@@ -20,6 +20,10 @@ VESSEL_PROFILES = {
 }
 
 
+def model_namespace(model):
+    return 'nautilus' if model == 'nautilus_vessel' else model
+
+
 def declare_model(node):
     model = node.declare_parameter('model', 'vessel_v2').value
     if model not in VESSEL_PROFILES:

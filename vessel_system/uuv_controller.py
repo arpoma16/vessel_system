@@ -138,7 +138,7 @@ class UuvController(Node):
         )
         self.odom_sub = self.create_subscription(
             Odometry,
-            '/model/uuv_bluerov2_heavy/odometry',
+            '/uuv_bluerov2_heavy/odometry',
             self.odom_callback,
             10,
         )
@@ -146,7 +146,7 @@ class UuvController(Node):
         # z=positive depth. This mirrors the vessel's /target_waypoint usage.
         self.target_sub = self.create_subscription(
             Point,
-            '/uuv/target_waypoint',
+            '/uuv_bluerov2_heavy/target_waypoint',
             self.target_callback,
             10,
         )

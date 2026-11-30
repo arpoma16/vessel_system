@@ -5,7 +5,7 @@ from nav_msgs.msg import Odometry
 from geometry_msgs.msg import Point
 import math
 
-from .surface_models import declare_model
+from .surface_models import declare_model, model_namespace
 
 # Centres of waypoint_1, waypoint_2 and waypoint_3 in ocean_world.sdf (ENU metres).
 OCEAN_WAYPOINTS = (51.36, 31.85, 185.57, 109.52, 242.81, -29.18)
@@ -14,6 +14,7 @@ class WaypointManager(Node):
     def __init__(self):
         super().__init__('waypoint_manager_node')
         model, profile = declare_model(self)
+        namespace = model_namespace(model)
         self.use_gps = self.declare_parameter('use_gps', profile['use_gps']).value
         
         # Origine della simulazione (da SDF)
@@ -38,12 +39,12 @@ class WaypointManager(Node):
         
         # TOPIC AGGIORNATI
         if self.use_gps:
-            topic = self.declare_parameter('gps_topic', f'/{model}/gps/fix').value
+            topic = self.declare_parameter('gps_topic', f'/{namespace}/gps/fix').value
             self.position_sub = self.create_subscription(NavSatFix, topic, self.gps_callback, 10)
         else:
-            topic = self.declare_parameter('odom_topic', f'/model/{model}/odometry').value
+            topic = self.declare_parameter('odom_topic', f'/{namespace}/odometry').value
             self.position_sub = self.create_subscription(Odometry, topic, self.odom_callback, 10)
-        self.target_pub = self.create_publisher(Point, 'target_waypoint', 10)
+        self.target_pub = self.create_publisher(Point, f'/{namespace}/target_waypoint', 10)
         
         self.timer = self.create_timer(0.1, self.check_waypoint_loop)
 

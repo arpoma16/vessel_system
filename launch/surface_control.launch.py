@@ -16,7 +16,7 @@ def generate_launch_description():
             condition=IfCondition(LaunchConfiguration(argument)),
             actions=[
                 Node(package='vessel_system', executable=executable,
-                     namespace=model, parameters=[{'model': model}],
+                     namespace='nautilus' if model == 'nautilus_vessel' else model, parameters=[{'model': model}],
                      output='screen')
                 for executable in ('controller_node', 'motor_mixer')
             ],

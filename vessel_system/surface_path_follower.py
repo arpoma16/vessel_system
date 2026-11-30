@@ -9,13 +9,14 @@ import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 
-from .surface_models import declare_model
+from .surface_models import declare_model, model_namespace
 
 
 class SurfacePathFollower(Node):
     def __init__(self):
         super().__init__('surface_path_follower')
         model, self.profile = declare_model(self)
+        namespace = model_namespace(model)
         coordinates = self.declare_parameter('path_xy', Parameter.Type.DOUBLE_ARRAY).value
         if (not coordinates or len(coordinates) < 4 or len(coordinates) % 2
                 or not all(map(math.isfinite, coordinates))):
@@ -35,8 +36,8 @@ class SurfacePathFollower(Node):
         self.progress = 0.0
         self.segment = 0
         self.finished = False
-        self.wrench_pub = self.create_publisher(Wrench, 'commanded_wrench', 10)
-        self.create_subscription(Odometry, f'/model/{model}/odometry', self.receive_pose, 10)
+        self.wrench_pub = self.create_publisher(Wrench, f'/{namespace}/commanded_wrench', 10)
+        self.create_subscription(Odometry, f'/{namespace}/odometry', self.receive_pose, 10)
         self.create_timer(0.1, self.update)
 
     def receive_pose(self, message):

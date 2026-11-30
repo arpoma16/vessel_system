@@ -19,11 +19,11 @@ class DeckTakeoff(Node):
         self.hover_reported = False
 
         self.create_subscription(
-            Odometry, '/model/vessel_v2/odometry', self.receive_vessel,
+            Odometry, '/vessel_v2/odometry', self.receive_vessel,
             qos_profile_sensor_data,
         )
         self.create_subscription(
-            Odometry, '/model/x500/odometry', self.receive_drone,
+            Odometry, '/x500/odometry', self.receive_drone,
             qos_profile_sensor_data,
         )
         self.enable = self.create_publisher(Bool, '/x500/enable', 10)

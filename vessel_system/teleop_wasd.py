@@ -2,7 +2,7 @@
 
 import rclpy
 from rclpy.node import Node
-from std_msgs.msg import Float64
+from actuator_msgs.msg import Actuators
 import sys
 import select
 import tty
@@ -44,9 +44,9 @@ class TwinEngineTeleop(Node):
     def __init__(self):
         super().__init__('teleop_wasd_twin_engine')
         
-        self.pub_left = self.create_publisher(Float64, '/model/vessel_v2/joint/left_engine_joint/cmd_thrust', 10)
-        self.pub_right = self.create_publisher(Float64, '/model/vessel_v2/joint/right_engine_joint/cmd_thrust', 10)
-        
+        self.motor_pub = self.create_publisher(
+            Actuators, '/vessel_v2/command/motor_speed', 10)
+
         # Gestiamo due stati separati: spinta lineare e offset di virata
         self.linear_val = 0.0
         self.angular_val = 0.0
@@ -83,23 +83,22 @@ class TwinEngineTeleop(Node):
                 self.angular_val = 0.0
 
         # Mixaggio della spinta differenziale
-        thrust_left = self.linear_val + self.angular_val
-        thrust_right = self.linear_val - self.angular_val
+        thrust_left = self.linear_val - self.angular_val
+        thrust_right = self.linear_val + self.angular_val
         total_thrust = thrust_left + thrust_right
 
         # Clip finale di sicurezza per evitare di superare i limiti fisici del motore
         thrust_left = max(min(thrust_left, MAX_THRUST), -MAX_THRUST)
         thrust_right = max(min(thrust_right, MAX_THRUST), -MAX_THRUST)
 
-        # Invio comandi a Gazebo
-        msg_l = Float64()
-        msg_l.data = thrust_left
-        msg_r = Float64()
-        msg_r.data = thrust_right
-        
-        self.pub_left.publish(msg_l)
-        self.pub_right.publish(msg_r)
-        
+        # Gazebo expects normalized signed commands, port then starboard.
+        command = Actuators()
+        command.velocity = [
+            max(-1.0, min(1.0, thrust / (30000.0 if thrust >= 0 else 20000.0)))
+            for thrust in (thrust_left, thrust_right)
+        ]
+        self.motor_pub.publish(command)
+
         # Output di debug pulito
         print(f"Manetta: {total_thrust:7.1f} N | Motore SX: {thrust_left:7.1f} N | Motore DX: {thrust_right:7.1f} N   ", end="\r")
 
@@ -119,10 +118,9 @@ def main(args=None):
     except Exception as e:
         print(f"\nErrore: {e}")
     finally:
-        stop_msg = Float64()
-        stop_msg.data = 0.0
-        node.pub_left.publish(stop_msg)
-        node.pub_right.publish(stop_msg)
+        stop_msg = Actuators()
+        stop_msg.velocity = [0.0, 0.0]
+        node.motor_pub.publish(stop_msg)
         termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, settings)
         node.destroy_node()
         rclpy.shutdown()
