@@ -10,25 +10,24 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 #   ./start_usv_tmux.sh --rviz            # Gazebo plus RViz
 #   ./start_usv_tmux.sh --rviz-only       # RViz with the Gazebo server in background
 #   ./start_usv_tmux.sh --inspection      # DURIUS with three inspection vehicles
-#   ./start_usv_tmux.sh --vessel-v2 --x500  # both USVs plus the UAV
-#   ./start_usv_tmux.sh --no-nautilus --vessel-v2
+#   ./start_usv_tmux.sh --tug-boat --x500  # both USVs plus the UAV
+#   ./start_usv_tmux.sh --no-nautilus --tug-boat
 #
 # Model flags enable both the Gazebo spawn and the matching control chain:
-#   Nautilus / vessel_v2 -> surface_control.launch.py and one waypoint manager
+#   Nautilus / tug_boat -> surface_control.launch.py and one waypoint manager
 #                           per model, isolated by ROS namespace.
 #   X500               -> x500wp_manager
 #   BlueROV2 Heavy     -> uuv_controller in waypoint mode
 #   DURIUS             -> spawn only (no controller configured here).
 # To test manual surface waypoints, stop that boat's waypoint-manager pane
 # and publish geometry_msgs/msg/Point to /<model>/target_waypoint.
-# Both managers accept waypoints_xy to override the mission. These are x/y
-# pairs in metres in ocean_world, regardless of the model's spawn position.
+# Set USV_WAYPOINT_FILE to select a GPS YAML route for ocean_world.
 # Pass --external-control=<model> to reserve its actuators for an external
 # controller. The model must also be enabled using its spawn flag.
 
 SESSION="${USV_SIM_SESSION:-usv_sim}"
 NAUTILUS=true
-VESSEL_V2=false
+TUG_BOAT=false
 X500=false
 UUV=false
 DURIUS=false
@@ -44,12 +43,12 @@ for option in "$@"; do
     case "$option" in
         --nautilus) NAUTILUS=true ;;
         --no-nautilus) NAUTILUS=false ;;
-        --vessel-v2) VESSEL_V2=true ;;
+        --tug-boat) TUG_BOAT=true ;;
         --x500) X500=true ;;
         --uuv) UUV=true ;;
         --durius) DURIUS=true ;;
         --inspection) INSPECTION=true ;;
-        --external-control=vessel_v2|--external-control=nautilus_vessel|--external-control=x500|--external-control=uuv_bluerov2_heavy)
+        --external-control=tug_boat|--external-control=nautilus_vessel|--external-control=x500|--external-control=uuv_bluerov2_heavy)
             EXTERNAL_CONTROL["${option#*=}"]=true ;;
         --headless) HEADLESS=true ;;
         --rviz) START_GZ_GUI=true; START_RVIZ=true; RVIZ_CONFIG=vessel_viz.rviz ;;
@@ -57,7 +56,7 @@ for option in "$@"; do
         --no-rviz) START_RVIZ=false ;;
         --detach) DETACH=true ;;
         -h|--help)
-            echo "Usage: $0 [--no-nautilus|--nautilus] [--vessel-v2] [--x500] [--uuv] [--durius] [--headless] [--rviz|--rviz-only|--no-rviz] [--detach]"
+            echo "Usage: $0 [--no-nautilus|--nautilus] [--tug-boat] [--x500] [--uuv] [--durius] [--headless] [--rviz|--rviz-only|--no-rviz] [--detach]"
             echo "Nautilus and its automatic mission through the three red markers are enabled by default."
             echo "--external-control=MODEL disables local control for an enabled model."
             echo "--inspection starts the DURIUS mission with Nautilus, BlueROV2, X500 and RViz."
@@ -75,7 +74,7 @@ local_control() {
 }
 
 CONTROL_NAUTILUS=$(local_control nautilus_vessel "$NAUTILUS")
-CONTROL_VESSEL_V2=$(local_control vessel_v2 "$VESSEL_V2")
+CONTROL_TUG_BOAT=$(local_control tug_boat "$TUG_BOAT")
 CONTROL_X500=$(local_control x500 "$X500")
 CONTROL_UUV=$(local_control uuv_bluerov2_heavy "$UUV")
 
@@ -197,25 +196,30 @@ tmux send-keys -t "$CONTROL_PANE" "$SOURCE_CMD" C-m
 
 # The managers wait for GPS/odometry and republish the current waypoint.
 # The controllers wait for feedback, so fixed startup sleeps are unnecessary.
+WAYPOINT_FILE="${USV_WAYPOINT_FILE:-}"
+if [[ -z "$WAYPOINT_FILE" ]]; then
+    WAYPOINT_FILE="$(realpath "$SCRIPT_DIR/config/waypoints/ocean_transit.yaml")"
+fi
+printf -v WAYPOINT_ARG '%q' "$WAYPOINT_FILE"
 if [[ "$INSPECTION" == true ]]; then
     start_pane "ros2 launch vessel_system durius_inspection.launch.py headless:=$HEADLESS start_gz_gui:=$START_GZ_GUI rviz_config:=$RVIZ_CONFIG"
 else
-    start_pane "ros2 launch asv_simulator sim.launch.py headless:=$HEADLESS start_gz_gui:=$START_GZ_GUI start_rviz:=$START_RVIZ rviz_config:=$RVIZ_CONFIG spawn_nautilus:=$NAUTILUS spawn_vessel_v2:=$VESSEL_V2 spawn_uav:=$X500 x500_external_control:=${EXTERNAL_CONTROL[x500]:-false} spawn_uuv:=$UUV spawn_durius:=$DURIUS"
+    start_pane "ros2 launch asv_simulator sim.launch.py headless:=$HEADLESS start_gz_gui:=$START_GZ_GUI start_rviz:=$START_RVIZ rviz_config:=$RVIZ_CONFIG spawn_nautilus:=$NAUTILUS spawn_tug_boat:=$TUG_BOAT spawn_uav:=$X500 x500_external_control:=${EXTERNAL_CONTROL[x500]:-false} spawn_uuv:=$UUV spawn_durius:=$DURIUS"
 
-    if [[ "$CONTROL_NAUTILUS" == true || "$CONTROL_VESSEL_V2" == true ]]; then
-        start_pane "ros2 launch vessel_system surface_control.launch.py control_nautilus_vessel:=$CONTROL_NAUTILUS control_vessel_v2:=$CONTROL_VESSEL_V2"
+    if [[ "$CONTROL_NAUTILUS" == true || "$CONTROL_TUG_BOAT" == true ]]; then
+        start_pane "ros2 launch vessel_system surface_control.launch.py control_nautilus_vessel:=$CONTROL_NAUTILUS control_tug_boat:=$CONTROL_TUG_BOAT waypoint_file:=$WAYPOINT_ARG"
     fi
     if [[ "$CONTROL_NAUTILUS" == true ]]; then
-        start_pane "ros2 run vessel_system waypoint_manager_node --ros-args -r __ns:=/nautilus_vessel -p model:=nautilus_vessel"
+        start_pane "ros2 run vessel_system waypoint_manager_node --ros-args -r __ns:=/nautilus -p model:=nautilus_vessel -p waypoint_file:=$WAYPOINT_ARG"
     fi
-    if [[ "$CONTROL_VESSEL_V2" == true ]]; then
-        start_pane "ros2 run vessel_system waypoint_manager_node --ros-args -r __ns:=/vessel_v2 -p model:=vessel_v2"
+    if [[ "$CONTROL_TUG_BOAT" == true ]]; then
+        start_pane "ros2 run vessel_system waypoint_manager_node --ros-args -r __ns:=/tug_boat -p model:=tug_boat -p waypoint_file:=$WAYPOINT_ARG"
     fi
     if [[ "$CONTROL_X500" == true ]]; then
-        start_pane "ros2 run vessel_system x500wp_manager"
+        start_pane "ros2 run vessel_system x500wp_manager --ros-args -p waypoint_file:=$WAYPOINT_ARG"
     fi
     if [[ "$CONTROL_UUV" == true ]]; then
-        start_pane "ros2 run vessel_system uuv_controller --ros-args -p start_mode:=waypoint"
+        start_pane "ros2 run vessel_system uuv_controller --ros-args -p start_mode:=waypoint -p waypoint_file:=$WAYPOINT_ARG"
     fi
 fi
 

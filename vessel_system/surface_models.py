@@ -1,7 +1,7 @@
 """Default parameters for the supported Gazebo surface vessels."""
 
 VESSEL_PROFILES = {
-    'vessel_v2': dict(
+    'tug_boat': dict(
         mass=55000.0, xU=-2750.0, xUabsU=-1850.0, nR=-60922.0,
         nRabsR=-283000.0, kp_surge=2000.0, kd_surge=5000.0,
         kp_yaw=40000.0, kd_yaw=20000.0, max_speed=5.0,
@@ -25,7 +25,7 @@ def model_namespace(model):
 
 
 def declare_model(node):
-    model = node.declare_parameter('model', 'vessel_v2').value
+    model = node.declare_parameter('model', 'tug_boat').value
     if model not in VESSEL_PROFILES:
         raise ValueError(f'Unknown surface vessel: {model!r}')
     return model, VESSEL_PROFILES[model]

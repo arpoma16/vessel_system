@@ -1,0 +1,430 @@
+origin:
+  latitude: 41.686526
+  longitude: -9.057421
+routes:
+  tug_boat:
+  - latitude: 41.686526
+    longitude: -9.0569458999
+  - latitude: 41.686526
+    longitude: -9.057032127
+  - latitude: 41.6865263663
+    longitude: -9.0570401477
+  - latitude: 41.68652746
+    longitude: -9.0570480498
+  - latitude: 41.6865292647
+    longitude: -9.0570557163
+  - latitude: 41.6865317538
+    longitude: -9.0570630338
+  - latitude: 41.6865348905
+    longitude: -9.0570698939
+  - latitude: 41.6865386283
+    longitude: -9.0570761953
+  - latitude: 41.686542912
+    longitude: -9.0570818446
+  - latitude: 41.6865476781
+    longitude: -9.0570867583
+  - latitude: 41.6865528562
+    longitude: -9.0570908636
+  - latitude: 41.6865583697
+    longitude: -9.0570940999
+  - latitude: 41.6865641368
+    longitude: -9.0570964192
+  - latitude: 41.6865700724
+    longitude: -9.0570977873
+  - latitude: 41.6865874009
+    longitude: -9.0571008575
+  - latitude: 41.6866046125
+    longitude: -9.0571049331
+  - latitude: 41.6866216744
+    longitude: -9.0571100064
+  - latitude: 41.6866385542
+    longitude: -9.0571160677
+  - latitude: 41.6866552198
+    longitude: -9.0571231055
+  - latitude: 41.6866716394
+    longitude: -9.0571311063
+  - latitude: 41.6866877818
+    longitude: -9.057140055
+  - latitude: 41.6867036162
+    longitude: -9.0571499345
+  - latitude: 41.6867191125
+    longitude: -9.057160726
+  - latitude: 41.6867342412
+    longitude: -9.057172409
+  - latitude: 41.6867489735
+    longitude: -9.0571849612
+  - latitude: 41.6867632813
+    longitude: -9.0571983587
+  - latitude: 41.6867771375
+    longitude: -9.057212576
+  - latitude: 41.6867905156
+    longitude: -9.0572275861
+  - latitude: 41.6868033902
+    longitude: -9.0572433604
+  - latitude: 41.6868157368
+    longitude: -9.0572598689
+  - latitude: 41.6868275318
+    longitude: -9.0572770801
+  - latitude: 41.6868387529
+    longitude: -9.0572949612
+  - latitude: 41.6868493786
+    longitude: -9.0573134783
+  - latitude: 41.6868593888
+    longitude: -9.0573325961
+  - latitude: 41.6868687643
+    longitude: -9.0573522781
+  - latitude: 41.6868774873
+    longitude: -9.0573724871
+  - latitude: 41.6868855413
+    longitude: -9.0573931843
+  - latitude: 41.6868929109
+    longitude: -9.0574143305
+  - latitude: 41.686899582
+    longitude: -9.0574358855
+  - latitude: 41.686905542
+    longitude: -9.0574578081
+  - latitude: 41.6869107795
+    longitude: -9.0574800567
+  - latitude: 41.6869152846
+    longitude: -9.0575025888
+  - latitude: 41.6869190487
+    longitude: -9.0575253617
+  - latitude: 41.6869220645
+    longitude: -9.0575483319
+  - latitude: 41.6869243264
+    longitude: -9.0575714557
+  - latitude: 41.6869258301
+    longitude: -9.0575946892
+  - latitude: 41.6869265727
+    longitude: -9.057617988
+  - latitude: 41.6869265528
+    longitude: -9.0576413079
+  - latitude: 41.6869257704
+    longitude: -9.0576646045
+  - latitude: 41.686924227
+    longitude: -9.0576878333
+  - latitude: 41.6869219255
+    longitude: -9.0577109502
+  - latitude: 41.6869188704
+    longitude: -9.0577339112
+  - latitude: 41.6869150675
+    longitude: -9.0577566725
+  - latitude: 41.6869105239
+    longitude: -9.0577791909
+  - latitude: 41.6869052484
+    longitude: -9.0578014235
+  - latitude: 41.6868992509
+    longitude: -9.0578233279
+  - latitude: 41.686892543
+    longitude: -9.0578448625
+  - latitude: 41.6868851373
+    longitude: -9.0578659863
+  - latitude: 41.686877048
+    longitude: -9.057886659
+  - latitude: 41.6868682904
+    longitude: -9.0579068413
+  - latitude: 41.6868588813
+    longitude: -9.0579264948
+  - latitude: 41.6868488385
+    longitude: -9.0579455821
+  - latitude: 41.6868381811
+    longitude: -9.0579640668
+  - latitude: 41.6868269295
+    longitude: -9.0579819138
+  - latitude: 41.6868151051
+    longitude: -9.0579990891
+  - latitude: 41.6868027304
+    longitude: -9.0580155599
+  - latitude: 41.6867898288
+    longitude: -9.058031295
+  - latitude: 41.6867764251
+    longitude: -9.0580462644
+  - latitude: 41.6867625447
+    longitude: -9.0580604395
+  - latitude: 41.6867482139
+    longitude: -9.0580737935
+  - latitude: 41.6867334602
+    longitude: -9.0580863008
+  - latitude: 41.6867183116
+    longitude: -9.0580979377
+  - latitude: 41.6867027969
+    longitude: -9.0581086821
+  - latitude: 41.6866869457
+    longitude: -9.0581185134
+  - latitude: 41.686670788
+    longitude: -9.058127413
+  - latitude: 41.6866543548
+    longitude: -9.0581353639
+  - latitude: 41.6866376773
+    longitude: -9.0581423509
+  - latitude: 41.6866207871
+    longitude: -9.0581483609
+  - latitude: 41.6866037166
+    longitude: -9.0581533823
+  - latitude: 41.686586498
+    longitude: -9.0581574055
+  - latitude: 41.6865691644
+    longitude: -9.058160423
+  - latitude: 41.6865517485
+    longitude: -9.058162429
+  - latitude: 41.6865342837
+    longitude: -9.0581634197
+  - latitude: 41.6865168031
+    longitude: -9.0581633931
+  - latitude: 41.6864993399
+    longitude: -9.0581623493
+  - latitude: 41.6864819276
+    longitude: -9.0581602904
+  - latitude: 41.6864645991
+    longitude: -9.0581572202
+  - latitude: 41.6864473875
+    longitude: -9.0581531445
+  - latitude: 41.6864303256
+    longitude: -9.0581480712
+  - latitude: 41.6864134458
+    longitude: -9.0581420099
+  - latitude: 41.6863967802
+    longitude: -9.0581349721
+  - latitude: 41.6863803606
+    longitude: -9.0581269713
+  - latitude: 41.6863642182
+    longitude: -9.0581180226
+  - latitude: 41.6863483838
+    longitude: -9.0581081431
+  - latitude: 41.6863328875
+    longitude: -9.0580973516
+  - latitude: 41.6863177588
+    longitude: -9.0580856686
+  - latitude: 41.6863030265
+    longitude: -9.0580731164
+  - latitude: 41.6862887187
+    longitude: -9.0580597189
+  - latitude: 41.6862748625
+    longitude: -9.0580455016
+  - latitude: 41.6862614844
+    longitude: -9.0580304915
+  - latitude: 41.6862486098
+    longitude: -9.0580147172
+  - latitude: 41.6862362632
+    longitude: -9.0579982088
+  - latitude: 41.6862244682
+    longitude: -9.0579809976
+  - latitude: 41.6862132471
+    longitude: -9.0579631164
+  - latitude: 41.6862026214
+    longitude: -9.0579445993
+  - latitude: 41.6861926112
+    longitude: -9.0579254816
+  - latitude: 41.6861832357
+    longitude: -9.0579057995
+  - latitude: 41.6861745127
+    longitude: -9.0578855906
+  - latitude: 41.6861664587
+    longitude: -9.0578648933
+  - latitude: 41.6861590891
+    longitude: -9.0578437471
+  - latitude: 41.686152418
+    longitude: -9.0578221922
+  - latitude: 41.686146458
+    longitude: -9.0578002696
+  - latitude: 41.6861412205
+    longitude: -9.057778021
+  - latitude: 41.6861367154
+    longitude: -9.0577554888
+  - latitude: 41.6861329513
+    longitude: -9.057732716
+  - latitude: 41.6861299355
+    longitude: -9.0577097458
+  - latitude: 41.6861276736
+    longitude: -9.0576866219
+  - latitude: 41.6861261699
+    longitude: -9.0576633884
+  - latitude: 41.6861254273
+    longitude: -9.0576400896
+  - latitude: 41.6861254472
+    longitude: -9.0576167697
+  - latitude: 41.6861262296
+    longitude: -9.0575934732
+  - latitude: 41.686127773
+    longitude: -9.0575702444
+  - latitude: 41.6861300745
+    longitude: -9.0575471275
+  - latitude: 41.6861331296
+    longitude: -9.0575241665
+  - latitude: 41.6861369325
+    longitude: -9.0575014051
+  - latitude: 41.6861414761
+    longitude: -9.0574788867
+  - latitude: 41.6861467516
+    longitude: -9.0574566541
+  - latitude: 41.6861527491
+    longitude: -9.0574347497
+  - latitude: 41.686159457
+    longitude: -9.0574132151
+  - latitude: 41.6861668627
+    longitude: -9.0573920914
+  - latitude: 41.686174952
+    longitude: -9.0573714187
+  - latitude: 41.6861837096
+    longitude: -9.0573512363
+  - latitude: 41.6861931187
+    longitude: -9.0573315828
+  - latitude: 41.6862031615
+    longitude: -9.0573124955
+  - latitude: 41.6862138189
+    longitude: -9.0572940108
+  - latitude: 41.6862250705
+    longitude: -9.0572761638
+  - latitude: 41.6862368949
+    longitude: -9.0572589886
+  - latitude: 41.6862492696
+    longitude: -9.0572425177
+  - latitude: 41.6862621712
+    longitude: -9.0572267827
+  - latitude: 41.6862755749
+    longitude: -9.0572118133
+  - latitude: 41.6862894553
+    longitude: -9.0571976381
+  - latitude: 41.6863037861
+    longitude: -9.0571842842
+  - latitude: 41.6863185398
+    longitude: -9.0571717768
+  - latitude: 41.6863336884
+    longitude: -9.0571601399
+  - latitude: 41.6863492031
+    longitude: -9.0571493956
+  - latitude: 41.6863650543
+    longitude: -9.0571395642
+  - latitude: 41.686381212
+    longitude: -9.0571306647
+  - latitude: 41.6863976452
+    longitude: -9.0571227138
+  - latitude: 41.6864143227
+    longitude: -9.0571157267
+  - latitude: 41.6864312129
+    longitude: -9.0571097168
+  - latitude: 41.6864482834
+    longitude: -9.0571046954
+  - latitude: 41.686465502
+    longitude: -9.0571006721
+  - latitude: 41.6864828356
+    longitude: -9.0570976546
+  - latitude: 41.6865002515
+    longitude: -9.0570956486
+  - latitude: 41.6865177163
+    longitude: -9.057094658
+  - latitude: 41.6865351969
+    longitude: -9.0570946846
+  - latitude: 41.6865526601
+    longitude: -9.0570957283
+  - latitude: 41.6865700724
+    longitude: -9.0570977873
+  x500:
+  - latitude: 41.686526
+    longitude: -9.0573128999
+  - latitude: 41.6865570096
+    longitude: -9.0573211285
+  - latitude: 41.6865832983
+    longitude: -9.0573445617
+  - latitude: 41.6866008638
+    longitude: -9.0573796319
+  - latitude: 41.686607032
+    longitude: -9.057421
+  - latitude: 41.6866008638
+    longitude: -9.0574623681
+  - latitude: 41.6865832983
+    longitude: -9.0574974383
+  - latitude: 41.6865570096
+    longitude: -9.0575208715
+  - latitude: 41.686526
+    longitude: -9.0575291001
+  - latitude: 41.6864949904
+    longitude: -9.0575208715
+  - latitude: 41.6864687017
+    longitude: -9.0574974383
+  - latitude: 41.6864511362
+    longitude: -9.0574623681
+  - latitude: 41.686444968
+    longitude: -9.057421
+  - latitude: 41.6864511362
+    longitude: -9.0573796319
+  - latitude: 41.6864687017
+    longitude: -9.0573445617
+  - latitude: 41.6864949904
+    longitude: -9.0573211285
+  - latitude: 41.686526
+    longitude: -9.0573128999
+  nautilus:
+  - latitude: 41.6870211957
+    longitude: -9.0581416675
+  - latitude: 41.6870662135
+    longitude: -9.0580455785
+  - latitude: 41.6870932242
+    longitude: -9.0579254673
+  - latitude: 41.6871112313
+    longitude: -9.0578173671
+  uuv_bluerov2_heavy:
+  - latitude: 41.6863999502
+    longitude: -9.0566402768
+    depth: 2.5
+  - latitude: 41.6864719787
+    longitude: -9.0565802212
+    depth: 2.5
+  - latitude: 41.6865800213
+    longitude: -9.0565922323
+    depth: 2.5
+  - latitude: 41.6866340427
+    longitude: -9.056652288
+    depth: 2.5
+  x500_1:
+  - latitude: 41.6866160356
+    longitude: -9.057421
+  - latitude: 41.686609182
+    longitude: -9.0574669646
+  - latitude: 41.6865896648
+    longitude: -9.0575059315
+  - latitude: 41.6865604551
+    longitude: -9.0575319683
+  - latitude: 41.686526
+    longitude: -9.0575411113
+  - latitude: 41.6864915449
+    longitude: -9.0575319683
+  - latitude: 41.6864623352
+    longitude: -9.0575059315
+  - latitude: 41.686442818
+    longitude: -9.0574669646
+  - latitude: 41.6864359644
+    longitude: -9.057421
+  - latitude: 41.686442818
+    longitude: -9.0573750354
+  - latitude: 41.6864623352
+    longitude: -9.0573360685
+  - latitude: 41.6864915449
+    longitude: -9.0573100317
+  - latitude: 41.686526
+    longitude: -9.0573008887
+  - latitude: 41.6865604551
+    longitude: -9.0573100317
+  - latitude: 41.6865896648
+    longitude: -9.0573360685
+  - latitude: 41.686609182
+    longitude: -9.0573750354
+  - latitude: 41.6866160356
+    longitude: -9.057421
+  x500_2:
+  - latitude: 41.6866970676
+    longitude: -9.057324911
+  - latitude: 41.6866430463
+    longitude: -9.0571807775
+  - latitude: 41.6864899858
+    longitude: -9.0571567552
+  - latitude: 41.6863549324
+    longitude: -9.0573369221
+  - latitude: 41.6863819431
+    longitude: -9.0575891558
+  - latitude: 41.6865530107
+    longitude: -9.0576612225
+  - latitude: 41.686688064
+    longitude: -9.0575531224
+  - latitude: 41.6866970676
+    longitude: -9.057324911

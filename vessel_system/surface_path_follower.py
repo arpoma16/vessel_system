@@ -9,6 +9,7 @@ import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 
+from .gps_waypoints import load_waypoints, waypoint_config
 from .surface_models import declare_model, model_namespace
 
 
@@ -17,11 +18,16 @@ class SurfacePathFollower(Node):
         super().__init__('surface_path_follower')
         model, self.profile = declare_model(self)
         namespace = model_namespace(model)
+        path = self.declare_parameter('waypoint_file', '').value
         coordinates = self.declare_parameter('path_xy', Parameter.Type.DOUBLE_ARRAY).value
-        if (not coordinates or len(coordinates) < 4 or len(coordinates) % 2
-                or not all(map(math.isfinite, coordinates))):
-            raise ValueError('path_xy must contain at least two finite ENU points')
-        self.points = list(zip(coordinates[::2], coordinates[1::2]))
+        if path or coordinates is None:
+            _, self.points = load_waypoints(path or waypoint_config('ocean_world'), namespace)
+        else:
+            if not coordinates or len(coordinates) % 2 or not all(map(math.isfinite, coordinates)):
+                raise ValueError('path_xy must contain finite ENU x/y pairs')
+            self.points = list(zip(coordinates[::2], coordinates[1::2]))
+        if len(self.points) < 2:
+            raise ValueError('A continuous surface route needs at least two points')
         self.stations = [0.0]
         for start, end in zip(self.points, self.points[1:]):
             length = math.dist(start, end)

@@ -2,6 +2,8 @@
 
 import math
 
+from vessel_system.gps_waypoints import waypoint_config
+
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (
@@ -16,19 +18,7 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
 
-DURIUS_XY = (0.0, 0.0)
 UAV_ALTITUDE = 14.0
-UUV_DEPTH = 2.5
-
-
-def inspection_path(radius):
-    """Five distinct vertices, with the first repeated to close the lap."""
-    x, y = DURIUS_XY
-    points = []
-    for index in range(5):
-        angle = -math.pi / 2 + index * math.tau / 5
-        points.append((x + radius * math.cos(angle), y + radius * math.sin(angle)))
-    return [coordinate for point in (*points, points[0]) for coordinate in point]
 
 
 def generate_launch_description():
@@ -47,24 +37,12 @@ def generate_launch_description():
             output='screen',
         )
 
-    # The DURIUS floater radius is 8.8 m. Even the middle of each
-    # Nautilus chord is 14.5*cos(pi/5) = 11.7 m from its center.
-    surface_path = inspection_path(14.5)
-    outer_path = inspection_path(18.0)
-    # Start the X500 lap at the southwest vertex closest to Nautilus.
-    southwest = outer_path[8:10]
-    air_path = southwest + outer_path[:8] + southwest
-    # Along the inspection loop the port mesh is at least 4.85 m deep.
-    underwater_path = [
-        value for x, y in zip(outer_path[::2], outer_path[1::2])
-        for value in (x, y, UUV_DEPTH)
-    ]
     mission = [
         Node(
             package='vessel_system', executable='uuv_controller', output='screen',
             parameters=[{
                 'use_sim_time': True, 'start_mode': 'waypoint',
-                'waypoints_enu_depth': underwater_path,
+                'waypoint_file': LaunchConfiguration('waypoint_file'),
                 'max_forward_speed': ParameterValue(
                     LaunchConfiguration('uuv_speed'), value_type=float),
                 'max_yaw_rate': 0.40,
@@ -77,7 +55,7 @@ def generate_launch_description():
         ),
         nautilus_node('motor_mixer'),
         nautilus_node(
-            'waypoint_manager_node', waypoints_xy=surface_path,
+            'waypoint_manager_node', waypoint_file=LaunchConfiguration('waypoint_file'),
             acceptance_radius=1.2,
             max_arrival_speed=ParameterValue(
                 LaunchConfiguration('nautilus_arrival_speed'), value_type=float),
@@ -85,7 +63,8 @@ def generate_launch_description():
         Node(
             package='vessel_system', executable='x500wp_manager', output='screen',
             parameters=[{
-                'use_sim_time': True, 'use_odometry': True, 'waypoints_xy': air_path,
+                'use_sim_time': True, 'use_odometry': True,
+                'waypoint_file': LaunchConfiguration('waypoint_file'),
                 'takeoff_altitude': UAV_ALTITUDE, 'position_tolerance': 1.0,
                 'takeoff_delay': 0.6,
                 'max_horizontal_velocity': ParameterValue(
@@ -151,6 +130,7 @@ def generate_launch_description():
     )
 
     return LaunchDescription([
+        DeclareLaunchArgument('waypoint_file', default_value=waypoint_config('viana_port')),
         DeclareLaunchArgument('headless', default_value='false'),
         DeclareLaunchArgument('start_gz_gui', default_value='true'),
         DeclareLaunchArgument('start_rviz', default_value='true'),

@@ -12,7 +12,7 @@ class SonarVisualizer(Node):
         super().__init__('sonar_visualizer')
         self.subscription = self.create_subscription(
             PointCloud2,
-            '/vessel_v2/sonar/points',
+            '/tug_boat/sonar/points',
             self.listener_callback,
             10)
 

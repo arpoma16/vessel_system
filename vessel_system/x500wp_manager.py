@@ -4,6 +4,9 @@ import math
 
 import rclpy
 from rclpy.node import Node
+from rclpy.parameter import Parameter
+
+from .gps_waypoints import gps_to_enu, load_waypoints, waypoint_config
 
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
@@ -16,31 +19,19 @@ class X500WaypointManager(Node):
     def __init__(self):
         super().__init__('x500_waypoint_manager')
 
-        # ------------------------------------------------------------
-        # GPS origin of the Gazebo world
-        # ------------------------------------------------------------
-        self.lat0 = 36.509513
-        self.lon0 = -6.263074
-
-        # ------------------------------------------------------------
-        # GPS waypoints: lat, lon
-        # ------------------------------------------------------------
-        self.waypoints_gps = [
-            (36.509800, -6.262500),
-            (36.510500, -6.261000),
-            (36.509250, -6.260360),
-        ]
-
-        default_waypoints = [
-            self.gps_to_enu(lat, lon)
-            for lat, lon in self.waypoints_gps
-        ]
-        coordinates = self.declare_parameter(
-            'waypoints_xy', [value for point in default_waypoints for value in point]
-        ).value
-        if not coordinates or len(coordinates) % 2 or not all(map(math.isfinite, coordinates)):
-            raise ValueError('waypoints_xy must contain finite ENU x/y pairs')
-        self.waypoints = list(zip(coordinates[::2], coordinates[1::2]))
+        vehicle = self.declare_parameter('vehicle_name', 'x500').value
+        route = self.declare_parameter('route_name', vehicle).value
+        path = self.declare_parameter('waypoint_file', '').value
+        coordinates = self.declare_parameter('waypoints_xy', Parameter.Type.DOUBLE_ARRAY).value
+        self.origin = (36.509513, -6.263074)
+        if path or coordinates is None:
+            self.origin, self.waypoints = load_waypoints(
+                path or waypoint_config('cadiz_bay'), route)
+        else:
+            if not coordinates or len(coordinates) % 2 or not all(map(math.isfinite, coordinates)):
+                raise ValueError('waypoints_xy must contain finite ENU x/y pairs')
+            self.waypoints = list(zip(coordinates[::2], coordinates[1::2]))
+        self.return_to_takeoff = self.declare_parameter('return_to_takeoff', False).value
 
         # ------------------------------------------------------------
         # State
@@ -62,7 +53,7 @@ class X500WaypointManager(Node):
         self.takeoff_released = max(self.takeoff_bow_radius, self.takeoff_vessel_radius) <= 0.0
         if not self.takeoff_released:
             self.create_subscription(
-                Odometry, '/vessel_v2/odometry', self.vessel_odom_callback, 10,
+                Odometry, '/tug_boat/odometry', self.vessel_odom_callback, 10,
             )
         self.takeoff_done = False
         self.finished = False
@@ -85,22 +76,22 @@ class X500WaypointManager(Node):
         # ------------------------------------------------------------
         self.cmd_pub = self.create_publisher(
             Twist,
-            '/x500/cmd_vel',
+            f'/{vehicle}/cmd_vel',
             10
         )
 
         self.enable_pub = self.create_publisher(
             Bool,
-            '/x500/enable',
+            f'/{vehicle}/enable',
             10
         )
 
         if self.declare_parameter('use_odometry', False).value:
             self.position_sub = self.create_subscription(
-                Odometry, '/x500/odometry', self.odom_callback, 10)
+                Odometry, f'/{vehicle}/odometry', self.odom_callback, 10)
         else:
             self.position_sub = self.create_subscription(
-                NavSatFix, '/x500/gps/fix', self.gps_callback, 10)
+                NavSatFix, f'/{vehicle}/gps/fix', self.gps_callback, 10)
 
         # 10 Hz control loop
         self.timer = self.create_timer(
@@ -117,34 +108,10 @@ class X500WaypointManager(Node):
     # ------------------------------------------------------------
     # GPS -> local ENU
     # ------------------------------------------------------------
-    def gps_to_enu(self, lat, lon):
-
-        meters_per_deg_lat = 110540.0
-
-        meters_per_deg_lon = (
-            111320.0 *
-            math.cos(math.radians(self.lat0))
-        )
-
-        east = (
-            (lon - self.lon0) *
-            meters_per_deg_lon
-        )
-
-        north = (
-            (lat - self.lat0) *
-            meters_per_deg_lat
-        )
-
-        return east, north
-
-    # ------------------------------------------------------------
-    # GPS callback
-    # ------------------------------------------------------------
     def gps_callback(self, msg):
 
         if all(map(math.isfinite, (msg.latitude, msg.longitude, msg.altitude))):
-            self.position = (*self.gps_to_enu(msg.latitude, msg.longitude), msg.altitude)
+            self.position = (*gps_to_enu(msg.latitude, msg.longitude, self.origin), msg.altitude)
 
     def odom_callback(self, msg):
         position = msg.pose.pose.position
@@ -239,7 +206,9 @@ class X500WaypointManager(Node):
         # TAKEOFF
         # --------------------------------------------------------
         if not self.takeoff_done:
-            if self.column_orbit_radius > 0.0 and self.takeoff_xy is None:
+            if self.return_to_takeoff and self.takeoff_xy is None:
+                self.takeoff_xy = (x, y)
+            elif self.column_orbit_radius > 0.0 and self.takeoff_xy is None:
                 self.takeoff_xy = (x, y)
                 angle = math.atan2(y, x)
                 self.waypoints = [
@@ -300,7 +269,7 @@ class X500WaypointManager(Node):
                 )
                 if not self.finished:
                     self.finished = True
-                    self.get_logger().info('Column orbit complete. Hovering above the takeoff point.')
+                    self.get_logger().info('Route complete. Hovering above the takeoff point.')
                 return
 
             if not self.finished:
@@ -409,9 +378,10 @@ def main(args=None):
         pass
 
     finally:
-        node.publish_velocity(0.0, 0.0, 0.0)
+        if rclpy.ok():
+            node.publish_velocity(0.0, 0.0, 0.0)
         node.destroy_node()
-        rclpy.shutdown()
+        rclpy.try_shutdown()
 
 
 if __name__ == '__main__':

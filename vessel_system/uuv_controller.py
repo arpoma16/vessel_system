@@ -20,14 +20,8 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 
+from .gps_waypoints import gps_to_enu, load_waypoints, waypoint_config
 
-# Mission waypoints: (latitude [deg], longitude [deg], depth [m]).
-# They are intentionally close to the world origin so a test mission is quick.
-WAYPOINTS_GPS_DEPTH = [
-    (36.509513, -6.262906, 5.0),
-    (36.509649, -6.262906, 10.0),
-    (36.509649, -6.263074, 5.0),
-]
 
 HELP = """
 BlueROV2 Heavy - controllo UUV
@@ -92,18 +86,22 @@ class UuvController(Node):
             'waypoints_enu_depth', Parameter.Type.DOUBLE_ARRAY,
         ).value
         gps_values = self.declare_parameter(
-            'waypoints_gps_depth',
-            [value for waypoint in WAYPOINTS_GPS_DEPTH for value in waypoint],
+            'waypoints_gps_depth', Parameter.Type.DOUBLE_ARRAY,
         ).value
-        waypoint_values = local_values if local_values is not None else gps_values
-        if (not waypoint_values or len(waypoint_values) % 3
-                or not all(math.isfinite(value) for value in waypoint_values)):
-            raise ValueError('UUV waypoints must contain finite position/depth triples')
-        mission = zip(waypoint_values[::3], waypoint_values[1::3], waypoint_values[2::3])
-        self.waypoints = (
-            list(mission) if local_values is not None else
-            [(*self.gps_to_enu(lat, lon), depth) for lat, lon, depth in mission]
-        )
+        path = self.declare_parameter('waypoint_file', '').value
+        values = local_values if local_values is not None else gps_values
+        if path or values is None:
+            _, self.waypoints = load_waypoints(
+                path or waypoint_config('cadiz_bay'), 'uuv_bluerov2_heavy', with_depth=True)
+        else:
+            if not values or len(values) % 3 or not all(map(math.isfinite, values)):
+                raise ValueError('UUV waypoints must contain finite position/depth triples')
+            self.waypoints = list(zip(values[::3], values[1::3], values[2::3]))
+            if local_values is None:
+                self.waypoints = [
+                    (*gps_to_enu(lat, lon, (self.lat0, self.lon0)), depth)
+                    for lat, lon, depth in self.waypoints
+                ]
         self.waypoint_index = 0
         self.mission_complete = False
 
@@ -169,14 +167,6 @@ class UuvController(Node):
                 f'profondita={depth:.1f} m')
         if self.terminal_settings is not None:
             print(HELP)
-
-    def gps_to_enu(self, latitude, longitude):
-        """Small-area WGS84 approximation, matching the vessel controller."""
-        radius = 6378137.0
-        east = radius * math.radians(longitude - self.lon0) * math.cos(
-            math.radians(self.lat0))
-        north = radius * math.radians(latitude - self.lat0)
-        return east, north
 
     @staticmethod
     def yaw_from_quaternion(q):

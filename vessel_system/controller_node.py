@@ -5,14 +5,14 @@ from nav_msgs.msg import Odometry
 from geometry_msgs.msg import Point, Wrench
 import math
 
+from .gps_waypoints import gps_to_enu, load_waypoints
 from .surface_models import declare_model, model_namespace
 
 class ControllerNode(Node):
     def __init__(self):
         super().__init__('controller_node')
         
-        self.lat_ref = 36.509513
-        self.lon_ref = -6.263074
+        self.origin = (36.509513, -6.263074)
 
         model, profile = declare_model(self)
         namespace = model_namespace(model)
@@ -53,7 +53,10 @@ class ControllerNode(Node):
         self.dt = 0.1
         
         # Sottoscrizioni
+        waypoint_file = self.declare_parameter('waypoint_file', '').value
         if self.use_gps:
+            if waypoint_file:
+                self.origin, _ = load_waypoints(waypoint_file, namespace)
             gps_topic = self.declare_parameter('gps_topic', f'/{namespace}/gps/fix').value
             self.gps_sub = self.create_subscription(NavSatFix, gps_topic, self.gps_callback, 10)
         odom_topic = self.declare_parameter('odom_topic', f'/{namespace}/odometry').value
@@ -63,18 +66,10 @@ class ControllerNode(Node):
         
         self.timer = self.create_timer(self.dt, self.control_loop)
 
-    def latlon_to_enu(self, lat, lon):
-        R_earth = 6378137.0 
-        lat_rad, lon_rad = math.radians(lat), math.radians(lon)
-        lat_ref_rad, lon_ref_rad = math.radians(self.lat_ref), math.radians(self.lon_ref)
-        x = R_earth * (lon_rad - lon_ref_rad) * math.cos(lat_ref_rad)
-        y = R_earth * (lat_rad - lat_ref_rad)                         
-        return x, y
-
     def gps_callback(self, msg):
         if not all(map(math.isfinite, (msg.latitude, msg.longitude))):
             return
-        self.current_x, self.current_y = self.latlon_to_enu(msg.latitude, msg.longitude)
+        self.current_x, self.current_y = gps_to_enu(msg.latitude, msg.longitude, self.origin)
         self.position_received = True
 
     def euler_from_quaternion(self, q):

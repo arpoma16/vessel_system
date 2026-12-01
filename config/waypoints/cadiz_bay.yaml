@@ -1,0 +1,28 @@
+origin:
+  latitude: 36.509513
+  longitude: -6.263074
+routes:
+  tug_boat:
+  - latitude: 36.5098000185
+    longitude: -6.2625006586
+  - latitude: 36.510499947
+    longitude: -6.2610024471
+  - latitude: 36.5092500424
+    longitude: -6.2603634662
+  x500:
+  - latitude: 36.5098
+    longitude: -6.2625
+  - latitude: 36.5105
+    longitude: -6.261
+  - latitude: 36.50925
+    longitude: -6.26036
+  uuv_bluerov2_heavy:
+  - latitude: 36.509513
+    longitude: -6.262906
+    depth: 5.0
+  - latitude: 36.509649
+    longitude: -6.262906
+    depth: 10.0
+  - latitude: 36.509649
+    longitude: -6.263074
+    depth: 5.0

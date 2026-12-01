@@ -45,7 +45,7 @@ class TwinEngineTeleop(Node):
         super().__init__('teleop_wasd_twin_engine')
         
         self.motor_pub = self.create_publisher(
-            Actuators, '/vessel_v2/command/motor_speed', 10)
+            Actuators, '/tug_boat/command/motor_speed', 10)
 
         # Gestiamo due stati separati: spinta lineare e offset di virata
         self.linear_val = 0.0

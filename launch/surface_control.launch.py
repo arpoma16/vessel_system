@@ -5,18 +5,19 @@ from launch.actions import DeclareLaunchArgument, GroupAction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
-    actions = []
-    for model in ('vessel_v2', 'nautilus_vessel'):
+    actions = [DeclareLaunchArgument('waypoint_file', default_value='')]
+    for model in ('tug_boat', 'nautilus_vessel'):
         argument = f'control_{model}'
         actions.append(DeclareLaunchArgument(argument, default_value='true'))
         actions.append(GroupAction(
             condition=IfCondition(LaunchConfiguration(argument)),
             actions=[
                 Node(package='vessel_system', executable=executable,
-                     namespace='nautilus' if model == 'nautilus_vessel' else model, parameters=[{'model': model}],
+                     namespace='nautilus' if model == 'nautilus_vessel' else model, parameters=[{'model': model, 'waypoint_file': ParameterValue(LaunchConfiguration('waypoint_file'), value_type=str)}],
                      output='screen')
                 for executable in ('controller_node', 'motor_mixer')
             ],

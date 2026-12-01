@@ -8,7 +8,7 @@ class TestDriver(Node):
         super().__init__('test_driver')
         
         self.motor_pub = self.create_publisher(
-            Actuators, '/vessel_v2/command/motor_speed', 10)
+            Actuators, '/tug_boat/command/motor_speed', 10)
         self.timer = self.create_timer(0.5, self.timer_callback)
 
     def timer_callback(self):

@@ -1,4 +1,4 @@
-"""Start the wind turbine world and fly the X500 off the vessel_v2 deck."""
+"""Start the wind turbine world and fly the X500 off the tug_boat deck."""
 
 from pathlib import Path
 
@@ -30,7 +30,7 @@ def generate_launch_description():
             'sim.launch.py', headless=LaunchConfiguration('headless'),
             start_rviz='true', rviz_with_headless='true',
         ),
-        include('spawn_vessel_v2.launch.py', x=str(vessel_x), z='0.24'),
+        include('spawn_tug_boat.launch.py', x=str(vessel_x), z='0.24'),
         include('spawn_uav.launch.py', x=str(vessel_x + aft_deck_offset), z='1.35'),
         Node(
             package='vessel_system',

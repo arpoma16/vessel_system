@@ -13,7 +13,7 @@ class GpsVelocityEstimator(Node):
         # Sottoscrizione al topic GPS
         self.subscription = self.create_subscription(
             NavSatFix,
-            '/vessel_v2/gps/fix',
+            '/tug_boat/gps/fix',
             self.gps_callback,
             10)
             

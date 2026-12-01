@@ -1,0 +1,106 @@
+"""Start the fleet on separate routes in Viana or at the offshore turbine."""
+
+from pathlib import Path
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, OpaqueFunction
+from launch.conditions import IfCondition
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+from vessel_system.gps_waypoints import waypoint_config
+
+
+VEHICLES = ('tug_boat', 'nautilus', 'uuv', 'x500_1', 'x500_2')
+
+
+def fleet(context):
+    world = LaunchConfiguration('world').perform(context)
+    viana = world == 'viana_port'
+    waypoint_file = LaunchConfiguration('waypoint_file').perform(context) or waypoint_config(world)
+    simulator = Path(get_package_share_directory('asv_simulator')) / 'launch'
+
+    def include(filename, **arguments):
+        return IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(str(simulator / f'{filename}.launch.py')),
+            launch_arguments={'world': world, **arguments}.items(),
+        )
+
+    def enabled(vehicle, *actions):
+        return GroupAction(actions, condition=IfCondition(LaunchConfiguration(f'spawn_{vehicle}')))
+
+    def controller(executable, namespace, **parameters):
+        return Node(
+            package='vessel_system', executable=executable, namespace=namespace, output='screen',
+            parameters=[{'use_sim_time': True, **parameters}],
+        )
+
+    tug_controller = (
+        controller('controller_node', 'tug_boat', model='tug_boat',
+                   waypoint_file=waypoint_file, max_speed=1.6, use_gps=False, approach_gain=0.5)
+        if viana else
+        controller('surface_path_follower', 'tug_boat', model='tug_boat',
+                   waypoint_file=waypoint_file, entry_speed=0.95, entry_length=24.0)
+    )
+    actions = [GroupAction([include(
+        'sim', headless=LaunchConfiguration('headless'),
+        start_gz_gui=LaunchConfiguration('start_gz_gui'),
+        start_rviz='false',
+        # The fleet explicitly spawns vehicles here, with different initial poses.
+        **{f'spawn_{name}': 'false' for name in ('tug_boat', 'nautilus', 'uuv', 'uav')},
+    )]), enabled(
+        'tug_boat',
+        include('spawn_tug_boat', x='34.0' if viana else '39.555',
+                y='-42.0' if viana else '0.0', z='0.24',
+                yaw='1.57079632679' if viana else '3.14159265359'),
+        tug_controller,
+        controller('motor_mixer', 'tug_boat', model='tug_boat', preserve_surge=not viana),
+        *([controller('waypoint_manager_node', 'tug_boat', model='tug_boat',
+                      waypoint_file=waypoint_file, use_gps=False,
+                      acceptance_radius=2.5, max_arrival_speed=1.6)] if viana else []),
+    ), enabled(
+        'nautilus',
+        include('spawn_nautilus', x='-37.0' if viana else '-64.0',
+                y='-17.0' if viana else '55.0'),
+        controller('controller_node', 'nautilus', model='nautilus_vessel', approach_gain=1.0),
+        controller('motor_mixer', 'nautilus', model='nautilus_vessel'),
+        controller('waypoint_manager_node', 'nautilus', model='nautilus_vessel',
+                   waypoint_file=waypoint_file, acceptance_radius=1.2, max_arrival_speed=1.4),
+    ), enabled(
+        'uuv',
+        include('spawn_uuv', x='0.0' if viana else '65.0',
+                y='-18.0' if viana else '-20.0', z='-2.5',
+                yaw='0.62831853072' if viana else '1.57079632679'),
+        controller('uuv_controller', 'uuv_bluerov2_heavy', start_mode='waypoint',
+                   waypoint_file=waypoint_file, max_forward_speed=0.70, max_yaw_rate=0.40,
+                   surge_gain=0.65, yaw_rate_gain=0.30),
+    )]
+    # Both X500s start on separate spots on the A36's open aft deck.
+    for index, (deck_x, altitude) in enumerate(
+            (('-14.0', 14.0), ('-7.0', 19.0)) if viana else
+            (('-14.0', 24.0), ('-7.0', 31.0)), 1):
+        vehicle = f'x500_{index}'
+        actions.append(enabled(
+            vehicle,
+            include('spawn_uav', vehicle_name=vehicle, x=deck_x,
+                    y='40.0' if viana else '70.0', z='0.65'),
+            controller('x500wp_manager', vehicle, vehicle_name=vehicle,
+                       waypoint_file=waypoint_file, use_odometry=True,
+                       takeoff_altitude=altitude, takeoff_delay=float(index),
+                       return_to_takeoff=True, position_tolerance=1.0,
+                       max_horizontal_velocity=2.2),
+        ))
+    return actions
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument('world', choices=['viana_port', 'ocean_world']),
+        DeclareLaunchArgument('waypoint_file', default_value=''),
+        DeclareLaunchArgument('headless', default_value='false'),
+        DeclareLaunchArgument('start_gz_gui', default_value='true'),
+        *[DeclareLaunchArgument(f'spawn_{name}', default_value='true') for name in VEHICLES],
+        OpaqueFunction(function=fleet),
+    ])
