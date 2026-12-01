@@ -13,6 +13,7 @@ setup(
         ('share/' + package_name + '/launch', [
             'launch/surface_control.launch.py',
             'launch/durius_inspection.launch.py',
+            'launch/durius_inspection_delayed.launch.py',
             'launch/cadiz_bay_inspection.launch.py',
             'launch/windturbine_takeoff.launch.py',
             'launch/windturbine_inspection.launch.py',
