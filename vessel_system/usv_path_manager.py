@@ -4,13 +4,16 @@ from bisect import bisect_right
 import math
 
 from geometry_msgs.msg import Point, Wrench
+from muav_gcs_interfaces.srv import LoadMission
 from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from sensor_msgs.msg import NavSatFix
+from std_msgs.msg import Bool, Float64
+from std_srvs.srv import SetBool
 
-from .gps_waypoints import gps_to_enu, load_waypoints, waypoint_config
+from .gps_waypoints import GpsHome, load_route, load_waypoints, waypoint_config
 from .surface_models import declare_model, model_namespace
 
 
@@ -26,13 +29,33 @@ class USVPathManager(Node):
         path = self.declare_parameter('waypoint_file', '').value
         points_parameter = 'waypoints_xy' if mode == 'waypoint' else 'path_xy'
         coordinates = self.declare_parameter(points_parameter, Parameter.Type.DOUBLE_ARRAY).value
+        # waypoint mode: each robot takes its geodetic home from its own first GPS
+        # fix (no YAML origin), so the lat/lon route stays in `route` until then.
+        self.home = GpsHome()
+        self.route = None
+        self.running = False
+        # continuous_path mode keeps the YAML origin (not changed by us).
         self.origin = (36.509513, -6.263074)
-        if path or coordinates is None:
-            default_world = 'viana_port' if namespace == 'nautilus' else 'cadiz_bay'
-            if mode == 'continuous_path':
-                default_world = 'ocean_world'
+        if mode == 'waypoint':
+            self.points = []
+            # auto_start: begin the YAML / waypoints_xy mission at launch (as before).
+            # Otherwise the robot has no mission until the GCS loads one by service.
+            self.auto_start = self.declare_parameter('auto_start', True).value
+            if not self.auto_start:
+                pass
+            elif path or coordinates is None:
+                default_world = 'viana_port' if namespace == 'nautilus' else 'cadiz_bay'
+                self.route = load_route(path or waypoint_config(default_world), namespace)
+                self.running = True
+            else:
+                if (not coordinates or len(coordinates) % 2
+                        or not all(map(math.isfinite, coordinates))):
+                    raise ValueError(f'{points_parameter} must contain finite ENU x/y pairs')
+                self.points = list(zip(coordinates[::2], coordinates[1::2]))
+                self.running = True
+        elif path or coordinates is None:
             self.origin, self.points = load_waypoints(
-                path or waypoint_config(default_world), namespace,
+                path or waypoint_config('ocean_world'), namespace,
             )
         else:
             if not coordinates or len(coordinates) % 2 or not all(map(math.isfinite, coordinates)):
@@ -55,13 +78,24 @@ class USVPathManager(Node):
         self.current_x = 0.0
         self.current_y = 0.0
         self.position_received = False
-        if self.use_gps:
-            topic = self.declare_parameter('gps_topic', f'/{namespace}/gps/fix').value
-            self.create_subscription(NavSatFix, topic, self.gps_callback, 10)
-        else:
-            topic = self.declare_parameter('odom_topic', f'/{namespace}/odometry').value
-            self.create_subscription(Odometry, topic, self.waypoint_odom_callback, 10)
+        # Both are subscribed: each one feeds the home. use_gps only picks which
+        # one drives the current position.
+        gps_topic = self.declare_parameter('gps_topic', f'/{namespace}/gps/fix').value
+        odom_topic = self.declare_parameter('odom_topic', f'/{namespace}/odometry').value
+        self.create_subscription(NavSatFix, gps_topic, self.gps_callback, 10)
+        self.create_subscription(Odometry, odom_topic, self.waypoint_odom_callback, 10)
         self.target_pub = self.create_publisher(Point, f'/{namespace}/target_waypoint', 10)
+        # True while there is no running mission: the controller brakes instead of
+        # keeping on towards the last target.
+        self.hold_pub = self.create_publisher(Bool, f'/{namespace}/hold', 10)
+        # Compass heading for the GCS: degrees, 0 = north, 90 = east, [-180, 180].
+        self.heading_pub = self.create_publisher(Float64, f'/{namespace}/heading', 10)
+
+        # Mission interface for the GCS (muav_gcs_interfaces + std_srvs).
+        self.create_service(
+            LoadMission, f'/{namespace}/offboard/mission_load', self.load_mission_callback)
+        self.create_service(
+            SetBool, f'/{namespace}/offboard/mission/start_stop', self.start_stop_callback)
         self.create_timer(0.1, self.check_waypoint_loop)
 
     def configure_continuous_path(self, namespace):
@@ -89,18 +123,77 @@ class USVPathManager(Node):
     def gps_callback(self, msg):
         if not all(map(math.isfinite, (msg.latitude, msg.longitude))):
             return
-        self.current_x, self.current_y = gps_to_enu(msg.latitude, msg.longitude, self.origin)
-        self.position_received = True
+        self.home.on_fix(msg.latitude, msg.longitude)
+        if self.use_gps and self.home.ready:
+            self.current_x, self.current_y = self.home.to_local(msg.latitude, msg.longitude)
+            self.position_received = True
+        self.resolve_route()
 
     def waypoint_odom_callback(self, msg):
         position = msg.pose.pose.position
         velocity = msg.twist.twist.linear
-        self.current_x, self.current_y = position.x, position.y
-        self.speed = math.hypot(velocity.x, velocity.y)
-        self.position_received = True
+        self.home.on_odom(position.x, position.y)
+        q = msg.pose.pose.orientation
+        yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+        heading = 90.0 - math.degrees(yaw)
+        self.heading_pub.publish(Float64(data=(heading + 180.0) % 360.0 - 180.0))
+        if not self.use_gps:
+            self.current_x, self.current_y = position.x, position.y
+            self.speed = math.hypot(velocity.x, velocity.y)
+            self.position_received = True
+        self.resolve_route()
+
+    def resolve_route(self):
+        # The route is lat/lon; it becomes local metres once the home is known.
+        if self.route is None or not self.home.ready:
+            return
+        self.points = [self.home.to_local(lat, lon) for lat, lon in self.route]
+        self.route = None
+        self.get_logger().info(
+            f'Home GPS {self.home.home[0]:.6f}, {self.home.home[1]:.6f}; '
+            f'{len(self.points)} waypoints')
+
+    def load_mission_callback(self, request, response):
+        response.success = False
+        if self.running:
+            self.get_logger().error('Mission rejected: stop the running mission first')
+            return response
+        if not self.home.ready:
+            self.get_logger().error('Mission rejected: GPS home not captured yet')
+            return response
+        # LoadMission.srv declares `Mission request`: the waypoints are in request.request.
+        points = [(wp.latitude, wp.longitude) for wp in request.request.waypoint]
+        if not points or not all(
+                math.isfinite(lat) and math.isfinite(lon)
+                and -90.0 < lat < 90.0 and -180.0 <= lon <= 180.0 for lat, lon in points):
+            self.get_logger().error('Mission rejected: empty or invalid waypoints')
+            return response
+        # Yaw, speed and the other LoadMission fields are ignored for now.
+        self.route = None
+        self.points = [self.home.to_local(lat, lon) for lat, lon in points]
+        self.current_wp_index = 0
+        self.get_logger().info(f'Mission loaded: {len(self.points)} waypoints (stopped)')
+        response.success = True
+        return response
+
+    def start_stop_callback(self, request, response):
+        response.success = False
+        if request.data:
+            if self.route is None and self.current_wp_index >= len(self.points):
+                self.get_logger().error('Start rejected: no mission loaded or it already finished')
+                return response
+            self.running = True
+            self.get_logger().info('Mission started')
+        else:
+            self.running = False
+            self.get_logger().info('Mission stopped')
+        response.success = True
+        return response
 
     def check_waypoint_loop(self):
-        if not self.position_received or self.current_wp_index >= len(self.points):
+        self.hold_pub.publish(Bool(data=not self.running))
+        if (not self.running or not self.position_received
+                or self.current_wp_index >= len(self.points)):
             return
 
         wp_x, wp_y = self.points[self.current_wp_index]
@@ -112,6 +205,7 @@ class USVPathManager(Node):
             self.current_wp_index += 1
             if self.current_wp_index == len(self.points):
                 self.get_logger().info('Missione waypoint completata.')
+                self.running = False
                 return
             wp_x, wp_y = self.points[self.current_wp_index]
 

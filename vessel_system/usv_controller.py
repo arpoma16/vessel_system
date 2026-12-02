@@ -5,16 +5,18 @@ from rclpy.node import Node
 from sensor_msgs.msg import NavSatFix
 from nav_msgs.msg import Odometry
 from geometry_msgs.msg import Point, Wrench
+from std_msgs.msg import Bool
 import math
 
-from .gps_waypoints import gps_to_enu, load_waypoints
+from .gps_waypoints import GpsHome
 from .surface_models import declare_model, model_namespace
 
 class ControllerNode(Node):
     def __init__(self):
         super().__init__('controller_node')
 
-        self.origin = (36.509513, -6.263074)
+        # Home taken from the vessel's own first GPS fix (no YAML origin).
+        self.home = GpsHome()
 
         model, profile = declare_model(self)
         namespace = model_namespace(model)
@@ -55,15 +57,15 @@ class ControllerNode(Node):
         self.dt = 0.1
 
         # Sottoscrizioni
-        waypoint_file = self.declare_parameter('waypoint_file', '').value
         if self.use_gps:
-            if waypoint_file:
-                self.origin, _ = load_waypoints(waypoint_file, namespace)
             gps_topic = self.declare_parameter('gps_topic', f'/{namespace}/gps/fix').value
             self.gps_sub = self.create_subscription(NavSatFix, gps_topic, self.gps_callback, 10)
         odom_topic = self.declare_parameter('odom_topic', f'/{namespace}/odometry').value
         self.odom_sub = self.create_subscription(Odometry, odom_topic, self.odom_callback, 10)
         self.target_sub = self.create_subscription(Point, f'/{namespace}/target_waypoint', self.target_callback, 10)
+        # The waypoint manager sets hold while it has no running mission: brake.
+        self.hold = False
+        self.hold_sub = self.create_subscription(Bool, f'/{namespace}/hold', self.hold_callback, 10)
         self.wrench_pub = self.create_publisher(Wrench, f'/{namespace}/commanded_wrench', 10)
 
         self.timer = self.create_timer(self.dt, self.control_loop)
@@ -71,8 +73,10 @@ class ControllerNode(Node):
     def gps_callback(self, msg):
         if not all(map(math.isfinite, (msg.latitude, msg.longitude))):
             return
-        self.current_x, self.current_y = gps_to_enu(msg.latitude, msg.longitude, self.origin)
-        self.position_received = True
+        self.home.on_fix(msg.latitude, msg.longitude)
+        if self.home.ready:
+            self.current_x, self.current_y = self.home.to_local(msg.latitude, msg.longitude)
+            self.position_received = True
 
     def euler_from_quaternion(self, q):
         siny_cosp = 2 * (q.w * q.z + q.x * q.y)
@@ -80,6 +84,7 @@ class ControllerNode(Node):
         return math.atan2(siny_cosp, cosy_cosp)
 
     def odom_callback(self, msg):
+        self.home.on_odom(msg.pose.pose.position.x, msg.pose.pose.position.y)
         if not self.use_gps:
             self.current_x = msg.pose.pose.position.x
             self.current_y = msg.pose.pose.position.y
@@ -88,6 +93,13 @@ class ControllerNode(Node):
         self.current_yaw = self.euler_from_quaternion(msg.pose.pose.orientation)
         self.current_u = msg.twist.twist.linear.x
         self.current_r = msg.twist.twist.angular.z
+
+    def hold_callback(self, msg):
+        if msg.data and not self.hold:
+            # Restart the reference model when the mission resumes.
+            self.wp_initial_distance = None
+            self.x_d = 0.0
+        self.hold = msg.data
 
     def target_callback(self, msg):
         if not all(map(math.isfinite, (msg.x, msg.y))):
@@ -113,7 +125,7 @@ class ControllerNode(Node):
                               self.target_y - self.current_y)
         if self.waypoint_tolerance > 0.0 and distance <= self.waypoint_tolerance:
             self.waypoint_reached = True
-        if self.waypoint_reached:
+        if self.waypoint_reached or self.hold:
             wrench = Wrench()
             wrench.force.x = -max(self.kd_surge, self.turn_braking_gain) * self.current_u
             wrench.torque.z = -self.kd_yaw * self.current_r
