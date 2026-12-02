@@ -15,7 +15,7 @@ from rclpy.qos import qos_profile_sensor_data
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 
-from .gps_waypoints import gps_to_enu, load_waypoints, waypoint_config
+from .gps_waypoints import GpsHome, load_route, waypoint_config
 
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
@@ -37,12 +37,15 @@ class X500WaypointManager(Node):
         route = self.declare_parameter('route_name', vehicle).value
         path = self.declare_parameter('waypoint_file', '').value
         coordinates = self.declare_parameter('waypoints_xy', Parameter.Type.DOUBLE_ARRAY).value
-        self.origin = (36.509513, -6.263074)
+        # Home from the drone's own first GPS fix (no YAML origin). The route is
+        # lat/lon until the home is known; waypoints stays None while pending.
+        self.home = GpsHome()
+        self.route = None
+        self.waypoints = None
         if self.takeoff_only:
             self.waypoints = []
         elif path or coordinates is None:
-            self.origin, self.waypoints = load_waypoints(
-                path or waypoint_config('cadiz_bay'), route)
+            self.route = load_route(path or waypoint_config('cadiz_bay'), route)
         else:
             if not coordinates or len(coordinates) % 2 or not all(map(math.isfinite, coordinates)):
                 raise ValueError('waypoints_xy must contain finite ENU x/y pairs')
@@ -115,14 +118,15 @@ class X500WaypointManager(Node):
             10
         )
 
-        if use_odometry:
-            self.position_sub = self.create_subscription(
-                Odometry, f'/{vehicle}/odometry', self.odom_callback,
-                qos_profile_sensor_data if self.wait_for_deck else 10,
-            )
-        else:
-            self.position_sub = self.create_subscription(
-                NavSatFix, f'/{vehicle}/gps/fix', self.gps_callback, 10)
+        # Both are subscribed: each one feeds the home. use_odometry only picks
+        # which one drives self.position (declared once, above).
+        self.use_odometry = use_odometry
+        self.odom_sub = self.create_subscription(
+            Odometry, f'/{vehicle}/odometry', self.odom_callback,
+            qos_profile_sensor_data if self.wait_for_deck else 10,
+        )
+        self.position_sub = self.create_subscription(
+            NavSatFix, f'/{vehicle}/gps/fix', self.gps_callback, 10)
 
         # 10 Hz control loop
         self.timer = self.create_timer(
@@ -132,25 +136,45 @@ class X500WaypointManager(Node):
 
         self.get_logger().info('X500 waypoint manager started')
 
+        if self.waypoints is not None:
+            self.log_waypoints()
+
+    def log_waypoints(self):
         if self.column_orbit_radius <= 0.0:
             for i, (x, y) in enumerate(self.waypoints):
                 self.get_logger().info(f'WP{i}: E={x:.1f} m N={y:.1f} m')
 
+    def resolve_route(self):
+        # The route is lat/lon; it becomes local metres once the home is known.
+        if self.route is None or not self.home.ready:
+            return
+        self.waypoints = [self.home.to_local(lat, lon) for lat, lon in self.route]
+        self.route = None
+        self.get_logger().info(
+            f'Home GPS {self.home.home[0]:.6f}, {self.home.home[1]:.6f}')
+        self.log_waypoints()
+
     # ------------------------------------------------------------
-    # GPS -> local ENU
+    # GPS -> local ENU (world frame, same as odometry)
     # ------------------------------------------------------------
     def gps_callback(self, msg):
 
         if all(map(math.isfinite, (msg.latitude, msg.longitude, msg.altitude))):
-            self.position = (*gps_to_enu(msg.latitude, msg.longitude, self.origin), msg.altitude)
+            self.home.on_fix(msg.latitude, msg.longitude)
+            if not self.use_odometry and self.home.ready:
+                self.position = (*self.home.to_local(msg.latitude, msg.longitude), msg.altitude)
+            self.resolve_route()
 
     def odom_callback(self, msg):
         position = msg.pose.pose.position
         if all(map(math.isfinite, (position.x, position.y, position.z))):
-            self.position = (position.x, position.y, position.z)
-            self.yaw = self.yaw_from_quaternion(msg.pose.pose.orientation)
+            self.home.on_odom(position.x, position.y)
+            if self.use_odometry:
+                self.position = (position.x, position.y, position.z)
+                self.yaw = self.yaw_from_quaternion(msg.pose.pose.orientation)
             if self.wait_for_deck:
                 self.drone_odometry = msg
+            self.resolve_route()
 
     @staticmethod
     def yaw_from_quaternion(q):
@@ -254,9 +278,9 @@ class X500WaypointManager(Node):
     # ------------------------------------------------------------
     def control_loop(self):
 
-        if self.position is None:
+        if self.position is None or self.waypoints is None:
             self.get_logger().info(
-                'Waiting for position...',
+                'Waiting for position and GPS home...',
                 throttle_duration_sec=2.0
             )
             return

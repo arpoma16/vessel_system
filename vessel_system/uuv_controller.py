@@ -19,8 +19,9 @@ from nav_msgs.msg import Odometry
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from sensor_msgs.msg import NavSatFix
 
-from .gps_waypoints import gps_to_enu, load_waypoints, waypoint_config
+from .gps_waypoints import GpsHome, load_route, waypoint_config
 
 
 HELP = """
@@ -51,9 +52,6 @@ class UuvController(Node):
     def __init__(self):
         super().__init__('uuv_controller')
 
-        # World geodetic origin (ocean_world.sdf).
-        self.declare_parameter('latitude_origin', 36.509513)
-        self.declare_parameter('longitude_origin', -6.263074)
         self.declare_parameter('start_mode', 'manual')
         self.declare_parameter('max_depth', 80.0)
         self.declare_parameter('max_forward_speed', 1.2)
@@ -65,8 +63,6 @@ class UuvController(Node):
         self.declare_parameter('waypoint_radius', 1.5)
         self.declare_parameter('depth_tolerance', 0.4)
 
-        self.lat0 = float(self.get_parameter('latitude_origin').value)
-        self.lon0 = float(self.get_parameter('longitude_origin').value)
         requested_mode = str(self.get_parameter('start_mode').value).lower()
         self.mode = 'waypoint' if requested_mode == 'waypoint' else 'manual'
         self.max_depth = float(self.get_parameter('max_depth').value)
@@ -90,18 +86,22 @@ class UuvController(Node):
         ).value
         path = self.declare_parameter('waypoint_file', '').value
         values = local_values if local_values is not None else gps_values
+        # Home from the UUV's own first GPS fix (no YAML origin). A lat/lon route
+        # stays in self.route until the home is known; then it becomes local metres.
+        self.home = GpsHome()
+        self.route = None
+        self.waypoints = []
         if path or values is None:
-            _, self.waypoints = load_waypoints(
+            self.route = load_route(
                 path or waypoint_config('cadiz_bay'), 'uuv_bluerov2_heavy', with_depth=True)
         else:
             if not values or len(values) % 3 or not all(map(math.isfinite, values)):
                 raise ValueError('UUV waypoints must contain finite position/depth triples')
-            self.waypoints = list(zip(values[::3], values[1::3], values[2::3]))
+            triples = list(zip(values[::3], values[1::3], values[2::3]))
             if local_values is None:
-                self.waypoints = [
-                    (*gps_to_enu(lat, lon, (self.lat0, self.lon0)), depth)
-                    for lat, lon, depth in self.waypoints
-                ]
+                self.route = triples
+            else:
+                self.waypoints = triples
         self.waypoint_index = 0
         self.mission_complete = False
 
@@ -138,6 +138,12 @@ class UuvController(Node):
             Odometry,
             '/uuv_bluerov2_heavy/odometry',
             self.odom_callback,
+            10,
+        )
+        self.gps_sub = self.create_subscription(
+            NavSatFix,
+            '/uuv_bluerov2_heavy/gps/fix',
+            self.gps_callback,
             10,
         )
         # A Point can inject a local ENU waypoint: x=east, y=north,
@@ -186,14 +192,35 @@ class UuvController(Node):
         self.w = twist.linear.z
         self.yaw_rate = twist.angular.z
         self.odom_received = True
+        self.home.on_odom(self.x, self.y)
+        self.resolve_route()
 
         if self.target_depth is None:
             self.target_depth = clamp(-self.z, 0.5, self.max_depth)
+
+    def gps_callback(self, msg):
+        self.home.on_fix(msg.latitude, msg.longitude)
+        self.resolve_route()
+
+    def resolve_route(self):
+        if self.route is None or not self.home.ready:
+            return
+        self.waypoints = [
+            (*self.home.to_local(lat, lon), depth) for lat, lon, depth in self.route
+        ]
+        self.route = None
+        self.get_logger().info(
+            f'Home GPS {self.home.home[0]:.6f}, {self.home.home[1]:.6f}')
+        for index, (east, north, depth) in enumerate(self.waypoints):
+            self.get_logger().info(
+                f'WP{index}: E={east:.1f} m, N={north:.1f} m, '
+                f'profondita={depth:.1f} m')
 
     def target_callback(self, msg):
         """Replace the mission with one externally supplied 3-D waypoint."""
         depth = clamp(float(msg.z), 0.5, self.max_depth)
         self.waypoints = [(float(msg.x), float(msg.y), depth)]
+        self.route = None
         self.waypoint_index = 0
         self.mission_complete = False
         self.mode = 'waypoint'
@@ -274,6 +301,9 @@ class UuvController(Node):
 
     def waypoint_targets(self):
         """Return desired surge, sway, yaw rate and depth."""
+        if self.route is not None:
+            # Waiting for the GPS home: hold position and depth.
+            return 0.0, 0.0, 0.0, self.target_depth
         if self.waypoint_index >= len(self.waypoints):
             if not self.mission_complete:
                 self.mission_complete = True
