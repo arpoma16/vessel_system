@@ -1,4 +1,4 @@
-"""Allocate a body-frame wrench to the port and starboard actuators."""
+"""Allocate a surface vessel body-frame wrench to the port and starboard actuators."""
 
 import math
 

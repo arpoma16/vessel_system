@@ -31,10 +31,10 @@ def generate_launch_description():
                 parameters=[{'model': 'tug_boat', 'use_sim_time': True,
                              'waypoint_file': LaunchConfiguration('waypoint_file')}], output='screen',
             )
-            for executable in ('controller_node', 'motor_mixer', 'waypoint_manager_node')
+            for executable in ('usv_controller', 'usv_motor_mixer', 'usv_path_manager')
         ],
         Node(
-            package='vessel_system', executable='x500wp_manager', output='screen',
+            package='vessel_system', executable='uav_controller', output='screen',
             parameters=[{'use_sim_time': True, 'use_odometry': True, 'takeoff_delay': 0.6,
                          'waypoint_file': LaunchConfiguration('waypoint_file')}],
         ),

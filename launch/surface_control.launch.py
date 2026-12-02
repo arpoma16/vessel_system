@@ -19,7 +19,7 @@ def generate_launch_description():
                 Node(package='vessel_system', executable=executable,
                      namespace='nautilus' if model == 'nautilus_vessel' else model, parameters=[{'model': model, 'waypoint_file': ParameterValue(LaunchConfiguration('waypoint_file'), value_type=str)}],
                      output='screen')
-                for executable in ('controller_node', 'motor_mixer')
+                for executable in ('usv_controller', 'usv_motor_mixer')
             ],
         ))
     return LaunchDescription(actions)

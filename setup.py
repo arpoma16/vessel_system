@@ -39,17 +39,23 @@ setup(
     entry_points={
         'console_scripts': [
             'test_driver = vessel_system.test_driver:main',
+
             'pose_to_tf = vessel_system.pose_to_tf:main',
             'check_sonar_sensor = vessel_system.check_sonar_sensor:main',    
             'teleop_wasd = vessel_system.teleop_wasd:main',
             'gps_velocity = vessel_system.gps_velocity:main', 
-            'controller_node = vessel_system.controller_node:main',    
-            'motor_mixer = vessel_system.motor_mixer:main',
-            'waypoint_manager_node = vessel_system.waypoint_manager_node:main',
-            'x500wp_manager = vessel_system.x500wp_manager:main',
+            'usv_controller = vessel_system.usv_controller:main',
+            'usv_motor_mixer = vessel_system.usv_motor_mixer:main',
+            'usv_path_manager = vessel_system.usv_path_manager:main',
+            'uav_controller = vessel_system.uav_controller:main',
+            'x500wp_manager = vessel_system.uav_controller:main',
             'uuv_controller = vessel_system.uuv_controller:main',
-            'deck_takeoff = vessel_system.deck_takeoff:main',
-            'surface_path_follower = vessel_system.surface_path_follower:main',
+            # Keep existing ros2 run commands valid while launch files use the new names.
+            'controller_node = vessel_system.usv_controller:main',
+            'motor_mixer = vessel_system.usv_motor_mixer:main',
+            'waypoint_manager_node = vessel_system.usv_path_manager:main_waypoints',
+            'surface_path_follower = vessel_system.usv_path_manager:main_continuous',
+            'deck_takeoff = vessel_system.uav_controller:main_deck',
         ],
     },
 )

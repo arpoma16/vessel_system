@@ -39,11 +39,12 @@ def generate_launch_description():
             }.items(),
         ),
         vessel_node(
-            'surface_path_follower', waypoint_file=LaunchConfiguration('waypoint_file'), entry_speed=0.95, entry_length=24.0,
+            'usv_path_manager', waypoint_file=LaunchConfiguration('waypoint_file'), entry_speed=0.95, entry_length=24.0,
+            path_mode='continuous_path',
         ),
-        vessel_node('motor_mixer', preserve_surge=True),
+        vessel_node('usv_motor_mixer', preserve_surge=True),
         Node(
-            package='vessel_system', executable='x500wp_manager', output='screen',
+            package='vessel_system', executable='uav_controller', output='screen',
             parameters=[{
                 'use_sim_time': True, 'use_odometry': True,
                 'takeoff_altitude': 24.0, 'takeoff_delay': 0.6,

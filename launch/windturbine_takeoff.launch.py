@@ -26,15 +26,22 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument('headless', default_value='false'),
+        DeclareLaunchArgument('start_rviz', default_value='true'),
         include(
             'sim.launch.py', headless=LaunchConfiguration('headless'),
-            start_rviz='true', rviz_with_headless='true',
+            start_rviz=LaunchConfiguration('start_rviz'), rviz_with_headless='true',
         ),
         include('spawn_tug_boat.launch.py', x=str(vessel_x), z='0.24'),
         include('spawn_uav.launch.py', x=str(vessel_x + aft_deck_offset), z='1.35'),
         Node(
             package='vessel_system',
-            executable='deck_takeoff',
+            executable='uav_controller',
+            parameters=[{
+                'use_odometry': True,
+                'wait_for_deck': True,
+                'takeoff_only': True,
+                'deck_offset_x': aft_deck_offset,
+            }],
             output='screen',
         ),
     ])

@@ -50,18 +50,18 @@ def generate_launch_description():
             }],
         ),
         nautilus_node(
-            'controller_node', approach_gain=1.0,
+            'usv_controller', approach_gain=1.0,
             max_speed=ParameterValue(LaunchConfiguration('nautilus_speed'), value_type=float),
         ),
-        nautilus_node('motor_mixer'),
+        nautilus_node('usv_motor_mixer'),
         nautilus_node(
-            'waypoint_manager_node', waypoint_file=LaunchConfiguration('waypoint_file'),
+            'usv_path_manager', waypoint_file=LaunchConfiguration('waypoint_file'),
             acceptance_radius=1.2,
             max_arrival_speed=ParameterValue(
                 LaunchConfiguration('nautilus_arrival_speed'), value_type=float),
         ),
         Node(
-            package='vessel_system', executable='x500wp_manager', output='screen',
+            package='vessel_system', executable='uav_controller', output='screen',
             parameters=[{
                 'use_sim_time': True, 'use_odometry': True,
                 'waypoint_file': LaunchConfiguration('waypoint_file'),

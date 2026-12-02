@@ -38,11 +38,11 @@ def fleet(context):
         )
 
     tug_controller = (
-        controller('controller_node', 'tug_boat', model='tug_boat',
+        controller('usv_controller', 'tug_boat', model='tug_boat',
                    waypoint_file=waypoint_file, max_speed=1.6, use_gps=False, approach_gain=0.5)
         if viana else
-        controller('surface_path_follower', 'tug_boat', model='tug_boat',
-                   waypoint_file=waypoint_file, entry_speed=0.95, entry_length=24.0)
+        controller('usv_path_manager', 'tug_boat', model='tug_boat',
+                   waypoint_file=waypoint_file, entry_speed=0.95, entry_length=24.0, path_mode='continuous_path')
     )
     actions = [GroupAction([include(
         'sim', headless=LaunchConfiguration('headless'),
@@ -56,17 +56,17 @@ def fleet(context):
                 y='-42.0' if viana else '0.0', z='0.24',
                 yaw='1.57079632679' if viana else '3.14159265359'),
         tug_controller,
-        controller('motor_mixer', 'tug_boat', model='tug_boat', preserve_surge=not viana),
-        *([controller('waypoint_manager_node', 'tug_boat', model='tug_boat',
+        controller('usv_motor_mixer', 'tug_boat', model='tug_boat', preserve_surge=not viana),
+        *([controller('usv_path_manager', 'tug_boat', model='tug_boat',
                       waypoint_file=waypoint_file, use_gps=False,
                       acceptance_radius=2.5, max_arrival_speed=1.6)] if viana else []),
     ), enabled(
         'nautilus',
         include('spawn_nautilus', x='-37.0' if viana else '-64.0',
                 y='-17.0' if viana else '55.0'),
-        controller('controller_node', 'nautilus', model='nautilus_vessel', approach_gain=1.0),
-        controller('motor_mixer', 'nautilus', model='nautilus_vessel'),
-        controller('waypoint_manager_node', 'nautilus', model='nautilus_vessel',
+        controller('usv_controller', 'nautilus', model='nautilus_vessel', approach_gain=1.0),
+        controller('usv_motor_mixer', 'nautilus', model='nautilus_vessel'),
+        controller('usv_path_manager', 'nautilus', model='nautilus_vessel',
                    waypoint_file=waypoint_file, acceptance_radius=1.2, max_arrival_speed=1.4),
     ), enabled(
         'uuv',
@@ -86,7 +86,7 @@ def fleet(context):
             vehicle,
             include('spawn_uav', vehicle_name=vehicle, x=deck_x,
                     y='40.0' if viana else '70.0', z='0.65'),
-            controller('x500wp_manager', vehicle, vehicle_name=vehicle,
+            controller('uav_controller', vehicle, vehicle_name=vehicle,
                        waypoint_file=waypoint_file, use_odometry=True,
                        takeoff_altitude=altitude, takeoff_delay=float(index),
                        return_to_takeoff=True, position_tolerance=1.0,

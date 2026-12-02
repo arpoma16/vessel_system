@@ -1,31 +1,70 @@
-"""Follow one continuous ENU surface route using odometry and body-frame wrench."""
+"""Waypoint selection and continuous route tracking for surface vessels."""
 
 from bisect import bisect_right
 import math
 
-from geometry_msgs.msg import Wrench
+from geometry_msgs.msg import Point, Wrench
 from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from sensor_msgs.msg import NavSatFix
 
-from .gps_waypoints import load_waypoints, waypoint_config
+from .gps_waypoints import gps_to_enu, load_waypoints, waypoint_config
 from .surface_models import declare_model, model_namespace
 
 
-class SurfacePathFollower(Node):
-    def __init__(self):
-        super().__init__('surface_path_follower')
+class USVPathManager(Node):
+    def __init__(self, default_mode='waypoint', node_name='usv_path_manager'):
+        super().__init__(node_name)
         model, self.profile = declare_model(self)
         namespace = model_namespace(model)
+        mode = self.declare_parameter('path_mode', default_mode).value
+        if mode not in ('waypoint', 'continuous_path'):
+            raise ValueError(f'Unsupported path_mode: {mode!r}')
+
         path = self.declare_parameter('waypoint_file', '').value
-        coordinates = self.declare_parameter('path_xy', Parameter.Type.DOUBLE_ARRAY).value
+        points_parameter = 'waypoints_xy' if mode == 'waypoint' else 'path_xy'
+        coordinates = self.declare_parameter(points_parameter, Parameter.Type.DOUBLE_ARRAY).value
+        self.origin = (36.509513, -6.263074)
         if path or coordinates is None:
-            _, self.points = load_waypoints(path or waypoint_config('ocean_world'), namespace)
+            default_world = 'viana_port' if namespace == 'nautilus' else 'cadiz_bay'
+            if mode == 'continuous_path':
+                default_world = 'ocean_world'
+            self.origin, self.points = load_waypoints(
+                path or waypoint_config(default_world), namespace,
+            )
         else:
             if not coordinates or len(coordinates) % 2 or not all(map(math.isfinite, coordinates)):
-                raise ValueError('path_xy must contain finite ENU x/y pairs')
+                raise ValueError(f'{points_parameter} must contain finite ENU x/y pairs')
             self.points = list(zip(coordinates[::2], coordinates[1::2]))
+
+        if mode == 'waypoint':
+            self.configure_waypoints(namespace)
+        else:
+            self.configure_continuous_path(namespace)
+
+    def configure_waypoints(self, namespace):
+        self.use_gps = self.declare_parameter('use_gps', self.profile['use_gps']).value
+        self.current_wp_index = 0
+        self.r_acceptance = self.declare_parameter(
+            'acceptance_radius', 15.0 if self.use_gps else 0.35,
+        ).value
+        self.max_arrival_speed = self.declare_parameter('max_arrival_speed', 0.08).value
+        self.speed = 0.0
+        self.current_x = 0.0
+        self.current_y = 0.0
+        self.position_received = False
+        if self.use_gps:
+            topic = self.declare_parameter('gps_topic', f'/{namespace}/gps/fix').value
+            self.create_subscription(NavSatFix, topic, self.gps_callback, 10)
+        else:
+            topic = self.declare_parameter('odom_topic', f'/{namespace}/odometry').value
+            self.create_subscription(Odometry, topic, self.waypoint_odom_callback, 10)
+        self.target_pub = self.create_publisher(Point, f'/{namespace}/target_waypoint', 10)
+        self.create_timer(0.1, self.check_waypoint_loop)
+
+    def configure_continuous_path(self, namespace):
         if len(self.points) < 2:
             raise ValueError('A continuous surface route needs at least two points')
         self.stations = [0.0]
@@ -43,8 +82,43 @@ class SurfacePathFollower(Node):
         self.segment = 0
         self.finished = False
         self.wrench_pub = self.create_publisher(Wrench, f'/{namespace}/commanded_wrench', 10)
-        self.create_subscription(Odometry, f'/{namespace}/odometry', self.receive_pose, 10)
+        topic = self.declare_parameter('odom_topic', f'/{namespace}/odometry').value
+        self.create_subscription(Odometry, topic, self.receive_pose, 10)
         self.create_timer(0.1, self.update)
+
+    def gps_callback(self, msg):
+        if not all(map(math.isfinite, (msg.latitude, msg.longitude))):
+            return
+        self.current_x, self.current_y = gps_to_enu(msg.latitude, msg.longitude, self.origin)
+        self.position_received = True
+
+    def waypoint_odom_callback(self, msg):
+        position = msg.pose.pose.position
+        velocity = msg.twist.twist.linear
+        self.current_x, self.current_y = position.x, position.y
+        self.speed = math.hypot(velocity.x, velocity.y)
+        self.position_received = True
+
+    def check_waypoint_loop(self):
+        if not self.position_received or self.current_wp_index >= len(self.points):
+            return
+
+        wp_x, wp_y = self.points[self.current_wp_index]
+
+        distance = math.sqrt((wp_x - self.current_x)**2 + (wp_y - self.current_y)**2)
+
+        if distance <= self.r_acceptance and (self.use_gps or self.speed <= self.max_arrival_speed):
+            self.get_logger().info(f'Waypoint {self.current_wp_index} raggiunto!')
+            self.current_wp_index += 1
+            if self.current_wp_index == len(self.points):
+                self.get_logger().info('Missione waypoint completata.')
+                return
+            wp_x, wp_y = self.points[self.current_wp_index]
+
+        target_msg = Point()
+        target_msg.x = float(wp_x)
+        target_msg.y = float(wp_y)
+        self.target_pub.publish(target_msg)
 
     def receive_pose(self, message):
         pose = message.pose.pose
@@ -120,10 +194,9 @@ class SurfacePathFollower(Node):
             )
         self.wrench_pub.publish(command)
 
-
-def main():
-    rclpy.init()
-    node = SurfacePathFollower()
+def main(args=None, *, default_mode='waypoint', node_name='usv_path_manager'):
+    rclpy.init(args=args)
+    node = USVPathManager(default_mode, node_name)
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:
@@ -131,3 +204,15 @@ def main():
     finally:
         node.destroy_node()
         rclpy.try_shutdown()
+
+
+def main_waypoints(args=None):
+    main(args, node_name='waypoint_manager_node')
+
+
+def main_continuous(args=None):
+    main(args, default_mode='continuous_path', node_name='surface_path_follower')
+
+
+if __name__ == '__main__':
+    main()

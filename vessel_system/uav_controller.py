@@ -1,8 +1,17 @@
 #!/usr/bin/env python3
+"""Local UAV controller for the Gazebo X500 quadrotor.
+
+This module is configured specifically for the X500. It manages waypoint
+flight and deck-assisted takeoff, and publishes velocity setpoints.
+
+Gazebo's multicopter controller and motor systems handle stabilization
+and actuator mixing.
+"""
 
 import math
 
 import rclpy
+from rclpy.qos import qos_profile_sensor_data
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 
@@ -16,15 +25,22 @@ from sensor_msgs.msg import NavSatFix
 
 class X500WaypointManager(Node):
 
-    def __init__(self):
-        super().__init__('x500_waypoint_manager')
+    def __init__(self, deck_demo=False):
+        super().__init__('deck_takeoff' if deck_demo else 'x500_waypoint_manager')
+        self.wait_for_deck = self.declare_parameter('wait_for_deck', deck_demo).value
+        self.takeoff_only = self.declare_parameter('takeoff_only', deck_demo).value
+        use_odometry = self.declare_parameter('use_odometry', self.wait_for_deck).value
+        if self.wait_for_deck and not use_odometry:
+            raise ValueError('Deck-assisted takeoff requires use_odometry=true')
 
         vehicle = self.declare_parameter('vehicle_name', 'x500').value
         route = self.declare_parameter('route_name', vehicle).value
         path = self.declare_parameter('waypoint_file', '').value
         coordinates = self.declare_parameter('waypoints_xy', Parameter.Type.DOUBLE_ARRAY).value
         self.origin = (36.509513, -6.263074)
-        if path or coordinates is None:
+        if self.takeoff_only:
+            self.waypoints = []
+        elif path or coordinates is None:
             self.origin, self.waypoints = load_waypoints(
                 path or waypoint_config('cadiz_bay'), route)
         else:
@@ -51,16 +67,29 @@ class X500WaypointManager(Node):
         self.column_orbit_radius = self.declare_parameter('column_orbit_radius', 0.0).value
         self.takeoff_xy = None
         self.takeoff_released = max(self.takeoff_bow_radius, self.takeoff_vessel_radius) <= 0.0
-        if not self.takeoff_released:
+        if self.wait_for_deck:
+            self.deck_pose = None
+            self.drone_odometry = None
+            self.deck_settled_since = None
+            self.deck_released = False
+            self.deck_offset_x = self.declare_parameter('deck_offset_x', -2.5).value
+            self.deck_offset_y = self.declare_parameter('deck_offset_y', 0.0).value
+            self.deck_climb = self.declare_parameter('deck_climb', 5.0).value
+            self.deck_height_min = self.declare_parameter('deck_height_min', 0.8).value
+            self.deck_height_max = self.declare_parameter('deck_height_max', 1.4).value
+            self.deck_settle_time = self.declare_parameter('deck_settle_time', 0.5).value
+        if self.wait_for_deck or not self.takeoff_released:
+            vessel_topic = self.declare_parameter('vessel_odom_topic', '/tug_boat/odometry').value
             self.create_subscription(
-                Odometry, '/tug_boat/odometry', self.vessel_odom_callback, 10,
+                Odometry, vessel_topic, self.vessel_odom_callback,
+                qos_profile_sensor_data if self.wait_for_deck else 10,
             )
         self.takeoff_done = False
         self.finished = False
 
         # Tolerances
         self.position_tolerance = self.declare_parameter('position_tolerance', 3.0).value
-        self.altitude_tolerance = 0.5       # meters
+        self.altitude_tolerance = 0.15 if self.takeoff_only else 0.5
 
         # Velocity limits
         self.max_horizontal_velocity = self.declare_parameter(
@@ -69,7 +98,7 @@ class X500WaypointManager(Node):
 
         # Proportional gain
         self.kp_xy = 0.5
-        self.kp_z = 0.5
+        self.kp_z = 0.8 if self.takeoff_only else 0.5
 
         # ------------------------------------------------------------
         # ROS interfaces
@@ -86,9 +115,11 @@ class X500WaypointManager(Node):
             10
         )
 
-        if self.declare_parameter('use_odometry', False).value:
+        if use_odometry:
             self.position_sub = self.create_subscription(
-                Odometry, f'/{vehicle}/odometry', self.odom_callback, 10)
+                Odometry, f'/{vehicle}/odometry', self.odom_callback,
+                qos_profile_sensor_data if self.wait_for_deck else 10,
+            )
         else:
             self.position_sub = self.create_subscription(
                 NavSatFix, f'/{vehicle}/gps/fix', self.gps_callback, 10)
@@ -118,12 +149,16 @@ class X500WaypointManager(Node):
         if all(map(math.isfinite, (position.x, position.y, position.z))):
             self.position = (position.x, position.y, position.z)
             self.yaw = self.yaw_from_quaternion(msg.pose.pose.orientation)
+            if self.wait_for_deck:
+                self.drone_odometry = msg
 
     @staticmethod
     def yaw_from_quaternion(q):
         return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y**2 + q.z**2))
 
     def vessel_odom_callback(self, msg):
+        if self.wait_for_deck:
+            self.deck_pose = msg
         if self.takeoff_released:
             return
         pose = msg.pose.pose
@@ -140,6 +175,43 @@ class X500WaypointManager(Node):
         if radius <= self.takeoff_bow_radius:
             self.takeoff_released = True
             self.get_logger().info(f'Takeoff released: vessel bow {radius:.2f} m from world origin')
+
+    def deck_is_ready(self):
+        if self.deck_pose is None or self.drone_odometry is None:
+            return False
+        if not (self.cmd_pub.get_subscription_count() and self.enable_pub.get_subscription_count()):
+            return False
+
+        vessel = self.deck_pose
+        drone = self.drone_odometry
+        hull = vessel.pose.pose.position
+        position = drone.pose.pose.position
+        yaw = self.yaw_from_quaternion(vessel.pose.pose.orientation)
+        dx, dy = position.x - hull.x, position.y - hull.y
+        forward = math.cos(yaw) * dx + math.sin(yaw) * dy
+        lateral = -math.sin(yaw) * dx + math.cos(yaw) * dy
+        relative_speed_z = drone.twist.twist.linear.z - vessel.twist.twist.linear.z
+        on_deck = (
+            abs(forward - self.deck_offset_x) < 1.0
+            and abs(lateral - self.deck_offset_y) < 1.0
+            and self.deck_height_min < position.z - hull.z < self.deck_height_max
+            and abs(relative_speed_z) < 0.15
+        )
+        if not on_deck:
+            self.deck_settled_since = None
+            return False
+
+        stamp = drone.header.stamp
+        now = stamp.sec + stamp.nanosec * 1e-9
+        if self.deck_settled_since is None or now < self.deck_settled_since:
+            self.deck_settled_since = now
+            return False
+        if now - self.deck_settled_since < self.deck_settle_time:
+            return False
+
+        self.takeoff_altitude = position.z + self.deck_climb
+        self.get_logger().info(f'X500 on deck. Climbing {self.deck_climb:.1f} m.')
+        return True
 
     # ------------------------------------------------------------
     # Publish enable
@@ -198,6 +270,10 @@ class X500WaypointManager(Node):
 
         if not self.takeoff_released:
             return
+        if self.wait_for_deck and not self.deck_released:
+            if not self.deck_is_ready():
+                return
+            self.deck_released = True
 
         self.enable_drone()
         x, y, z = self.position
@@ -205,7 +281,7 @@ class X500WaypointManager(Node):
         # --------------------------------------------------------
         # TAKEOFF
         # --------------------------------------------------------
-        if not self.takeoff_done:
+        if not self.takeoff_done or self.takeoff_only:
             if self.return_to_takeoff and self.takeoff_xy is None:
                 self.takeoff_xy = (x, y)
             elif self.column_orbit_radius > 0.0 and self.takeoff_xy is None:
@@ -222,17 +298,14 @@ class X500WaypointManager(Node):
 
             error_z = self.takeoff_altitude - z
 
-            if abs(error_z) < self.altitude_tolerance:
+            if not self.takeoff_done and abs(error_z) < self.altitude_tolerance:
 
                 self.takeoff_done = True
 
-                self.publish_velocity(0.0, 0.0, 0.0)
-
-                self.get_logger().info(
-                    f'Takeoff complete: altitude={z:.2f} m'
-                )
-
-                return
+                self.get_logger().info(f'Takeoff complete: altitude={z:.2f} m')
+                if not self.takeoff_only:
+                    self.publish_velocity(0.0, 0.0, 0.0)
+                    return
 
             vz = self.kp_z * error_z
 
@@ -365,11 +438,11 @@ class X500WaypointManager(Node):
         )
 
 
-def main(args=None):
+def main(args=None, *, deck_demo=False):
 
     rclpy.init(args=args)
 
-    node = X500WaypointManager()
+    node = X500WaypointManager(deck_demo)
 
     try:
         rclpy.spin(node)
@@ -382,6 +455,10 @@ def main(args=None):
             node.publish_velocity(0.0, 0.0, 0.0)
         node.destroy_node()
         rclpy.try_shutdown()
+
+
+def main_deck(args=None):
+    main(args, deck_demo=True)
 
 
 if __name__ == '__main__':
