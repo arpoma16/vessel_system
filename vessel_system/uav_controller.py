@@ -19,8 +19,10 @@ from .gps_waypoints import GpsHome, load_route, waypoint_config
 
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, Float64
+from std_srvs.srv import SetBool
 from sensor_msgs.msg import NavSatFix
+from muav_gcs_interfaces.srv import LoadMission
 
 
 class X500WaypointManager(Node):
@@ -42,7 +44,13 @@ class X500WaypointManager(Node):
         self.home = GpsHome()
         self.route = None
         self.waypoints = None
-        if self.takeoff_only:
+        # Per-waypoint height (m) of a mission loaded by the GCS; None = takeoff_altitude.
+        self.altitudes = None
+        # auto_start: fly the YAML / waypoints_xy mission at launch (as before).
+        # Otherwise the drone hovers with no mission until the GCS loads and starts one.
+        self.auto_start = self.declare_parameter('auto_start', True).value
+        self.running = self.auto_start
+        if self.takeoff_only or not self.auto_start:
             self.waypoints = []
         elif path or coordinates is None:
             self.route = load_route(path or waypoint_config('cadiz_bay'), route)
@@ -118,6 +126,14 @@ class X500WaypointManager(Node):
             10
         )
 
+        # Compass heading for the GCS: degrees, 0 = north, 90 = east, [-180, 180].
+        self.heading_pub = self.create_publisher(Float64, f'/{vehicle}/heading', 10)
+        # Mission interface for the GCS (muav_gcs_interfaces + std_srvs).
+        self.create_service(
+            LoadMission, f'/{vehicle}/offboard/mission_load', self.load_mission_callback)
+        self.create_service(
+            SetBool, f'/{vehicle}/offboard/mission/start_stop', self.start_stop_callback)
+
         # Both are subscribed: each one feeds the home. use_odometry only picks
         # which one drives self.position (declared once, above).
         self.use_odometry = use_odometry
@@ -169,12 +185,70 @@ class X500WaypointManager(Node):
         position = msg.pose.pose.position
         if all(map(math.isfinite, (position.x, position.y, position.z))):
             self.home.on_odom(position.x, position.y)
+            # The yaw is needed in both modes: velocities go out in the vehicle heading
+            # frame, and the GCS gets the heading.
+            self.yaw = self.yaw_from_quaternion(msg.pose.pose.orientation)
+            heading = 90.0 - math.degrees(self.yaw)
+            self.heading_pub.publish(Float64(data=(heading + 180.0) % 360.0 - 180.0))
             if self.use_odometry:
                 self.position = (position.x, position.y, position.z)
-                self.yaw = self.yaw_from_quaternion(msg.pose.pose.orientation)
             if self.wait_for_deck:
                 self.drone_odometry = msg
             self.resolve_route()
+
+    # ------------------------------------------------------------
+    # Mission interface (GCS)
+    # ------------------------------------------------------------
+    def mission_done(self):
+        return self.waypoints is not None and self.current_wp >= len(self.waypoints)
+
+    def altitude_for(self, index):
+        if self.altitudes is not None and index < len(self.altitudes):
+            return self.altitudes[index]
+        return self.takeoff_altitude
+
+    def load_mission_callback(self, request, response):
+        response.success = False
+        if self.running and not self.mission_done():
+            self.get_logger().error('Mission rejected: stop the running mission first')
+            return response
+        if not self.home.ready:
+            self.get_logger().error('Mission rejected: GPS home not captured yet')
+            return response
+        # LoadMission.srv declares `Mission request`: the waypoints are in request.request.
+        # NavSatFix altitude of a drone: height in metres above the world origin.
+        points = [(wp.latitude, wp.longitude, wp.altitude) for wp in request.request.waypoint]
+        if not points or not all(
+                math.isfinite(lat) and math.isfinite(lon) and math.isfinite(alt)
+                and -90.0 < lat < 90.0 and -180.0 <= lon <= 180.0 and alt >= 1.0
+                for lat, lon, alt in points):
+            self.get_logger().error(
+                'Mission rejected: empty or invalid waypoints (altitude must be >= 1 m)')
+            return response
+        # Yaw, speed and the other LoadMission fields are ignored for now.
+        self.route = None
+        self.waypoints = [self.home.to_local(lat, lon) for lat, lon, _ in points]
+        self.altitudes = [alt for _, _, alt in points]
+        self.current_wp = 0
+        self.finished = False
+        self.running = False  # loaded but stopped until Start
+        self.get_logger().info(f'Mission loaded: {len(self.waypoints)} waypoints (stopped)')
+        response.success = True
+        return response
+
+    def start_stop_callback(self, request, response):
+        response.success = False
+        if request.data:
+            if self.route is not None or not self.waypoints or self.mission_done():
+                self.get_logger().error('Start rejected: no mission loaded or it already finished')
+                return response
+            self.running = True
+            self.get_logger().info('Mission started')
+        else:
+            self.running = False  # the control loop hovers in place
+            self.get_logger().info('Mission stopped')
+        response.success = True
+        return response
 
     @staticmethod
     def yaw_from_quaternion(q):
@@ -285,6 +359,12 @@ class X500WaypointManager(Node):
             )
             return
 
+        if not self.running:
+            # No running mission: stay enabled and hover in place.
+            self.enable_drone()
+            self.publish_velocity(0.0, 0.0, 0.0)
+            return
+
         if self.takeoff_ready_at is None:
             self.takeoff_ready_at = self.get_clock().now().nanoseconds + int(
                 self.takeoff_delay * 1e9
@@ -320,7 +400,7 @@ class X500WaypointManager(Node):
                 ] + [self.takeoff_xy]
                 self.get_logger().info(f'Column orbit planned from takeoff point ({x:.2f}, {y:.2f})')
 
-            error_z = self.takeoff_altitude - z
+            error_z = self.altitude_for(self.current_wp) - z
 
             if not self.takeoff_done and abs(error_z) < self.altitude_tolerance:
 
@@ -347,7 +427,7 @@ class X500WaypointManager(Node):
 
             self.get_logger().info(
                 f'Takeoff: altitude={z:.2f} '
-                f'target={self.takeoff_altitude:.2f}',
+                f'target={self.altitude_for(self.current_wp):.2f}',
                 throttle_duration_sec=1.0
             )
 
@@ -438,7 +518,7 @@ class X500WaypointManager(Node):
 
         # Maintain altitude
         vz = self.kp_z * (
-            self.takeoff_altitude - z
+            self.altitude_for(self.current_wp) - z
         )
 
         vz = self.clamp(

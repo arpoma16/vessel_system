@@ -20,6 +20,9 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from sensor_msgs.msg import NavSatFix
+from std_msgs.msg import Float64
+from std_srvs.srv import SetBool
+from muav_gcs_interfaces.srv import LoadMission
 
 from .gps_waypoints import GpsHome, load_route, waypoint_config
 
@@ -53,6 +56,9 @@ class UuvController(Node):
         super().__init__('uuv_controller')
 
         self.declare_parameter('start_mode', 'manual')
+        # auto_start=false: no default mission (YAML / waypoints_*) is loaded and the
+        # UUV starts in MANUAL; the GCS loads one by service.
+        self.auto_start = self.declare_parameter('auto_start', True).value
         self.declare_parameter('max_depth', 80.0)
         self.declare_parameter('max_forward_speed', 1.2)
         self.declare_parameter('max_lateral_speed', 0.6)
@@ -64,7 +70,7 @@ class UuvController(Node):
         self.declare_parameter('depth_tolerance', 0.4)
 
         requested_mode = str(self.get_parameter('start_mode').value).lower()
-        self.mode = 'waypoint' if requested_mode == 'waypoint' else 'manual'
+        self.mode = 'waypoint' if requested_mode == 'waypoint' and self.auto_start else 'manual'
         self.max_depth = float(self.get_parameter('max_depth').value)
         self.max_forward_speed = float(
             self.get_parameter('max_forward_speed').value)
@@ -91,7 +97,9 @@ class UuvController(Node):
         self.home = GpsHome()
         self.route = None
         self.waypoints = []
-        if path or values is None:
+        if not self.auto_start:
+            pass
+        elif path or values is None:
             self.route = load_route(
                 path or waypoint_config('cadiz_bay'), 'uuv_bluerov2_heavy', with_depth=True)
         else:
@@ -146,6 +154,16 @@ class UuvController(Node):
             self.gps_callback,
             10,
         )
+        # Compass heading for the GCS: degrees, 0 = north, 90 = east, [-180, 180].
+        self.heading_pub = self.create_publisher(
+            Float64, '/uuv_bluerov2_heavy/heading', 10)
+        # Mission interface for the GCS (muav_gcs_interfaces + std_srvs).
+        self.create_service(
+            LoadMission, '/uuv_bluerov2_heavy/offboard/mission_load',
+            self.load_mission_callback)
+        self.create_service(
+            SetBool, '/uuv_bluerov2_heavy/offboard/mission/start_stop',
+            self.start_stop_callback)
         # A Point can inject a local ENU waypoint: x=east, y=north,
         # z=positive depth. This mirrors the vessel's /target_waypoint usage.
         self.target_sub = self.create_subscription(
@@ -187,6 +205,8 @@ class UuvController(Node):
         self.y = pose.position.y
         self.z = pose.position.z
         self.yaw = self.yaw_from_quaternion(pose.orientation)
+        heading = 90.0 - math.degrees(self.yaw)
+        self.heading_pub.publish(Float64(data=(heading + 180.0) % 360.0 - 180.0))
         self.u = twist.linear.x
         self.v = twist.linear.y
         self.w = twist.linear.z
@@ -215,6 +235,59 @@ class UuvController(Node):
             self.get_logger().info(
                 f'WP{index}: E={east:.1f} m, N={north:.1f} m, '
                 f'profondita={depth:.1f} m')
+
+    def mission_running(self):
+        return self.mode == 'waypoint' and not self.mission_complete
+
+    def load_mission_callback(self, request, response):
+        response.success = False
+        if self.mission_running():
+            self.get_logger().error('Mission rejected: stop the running mission first')
+            return response
+        if not self.home.ready:
+            self.get_logger().error('Mission rejected: GPS home not captured yet')
+            return response
+        # LoadMission.srv declares `Mission request`: the waypoints are in request.request.
+        # NavSatFix altitude of a UUV: 0 = surface, negative = depth.
+        points = [(wp.latitude, wp.longitude, wp.altitude) for wp in request.request.waypoint]
+        if not points or not all(
+                math.isfinite(lat) and math.isfinite(lon) and math.isfinite(alt)
+                and -90.0 < lat < 90.0 and -180.0 <= lon <= 180.0 and alt <= 0.0
+                for lat, lon, alt in points):
+            self.get_logger().error(
+                'Mission rejected: empty or invalid waypoints (altitude must be <= 0: '
+                '0 = surface, negative = depth)')
+            return response
+        # Yaw, speed and the other LoadMission fields are ignored for now.
+        self.route = None
+        self.waypoints = [
+            (*self.home.to_local(lat, lon), clamp(-alt, 0.5, self.max_depth))
+            for lat, lon, alt in points
+        ]
+        self.waypoint_index = 0
+        self.mission_complete = False
+        self.mode = 'manual'  # loaded but stopped: hold depth until Start
+        self.manual_u = self.manual_v = self.manual_yaw_rate = 0.0
+        self.get_logger().info(f'Mission loaded: {len(self.waypoints)} waypoints (stopped)')
+        response.success = True
+        return response
+
+    def start_stop_callback(self, request, response):
+        response.success = False
+        if request.data:
+            if self.route is not None or self.waypoint_index >= len(self.waypoints):
+                self.get_logger().error('Start rejected: no mission loaded or it already finished')
+                return response
+            self.mode = 'waypoint'
+            self.depth_integral = 0.0
+            self.get_logger().info('Mission started')
+        else:
+            # Stop = MANUAL with zero commands: stops the horizontal motion, holds depth.
+            self.mode = 'manual'
+            self.manual_u = self.manual_v = self.manual_yaw_rate = 0.0
+            self.get_logger().info('Mission stopped')
+        response.success = True
+        return response
 
     def target_callback(self, msg):
         """Replace the mission with one externally supplied 3-D waypoint."""
