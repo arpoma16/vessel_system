@@ -34,8 +34,6 @@ class USVPathManager(Node):
         self.home = GpsHome()
         self.route = None
         self.running = False
-        # continuous_path mode keeps the YAML origin (not changed by us).
-        self.origin = (36.509513, -6.263074)
         if mode == 'waypoint':
             self.points = []
             # auto_start: begin the YAML / waypoints_xy mission at launch (as before).
@@ -54,7 +52,8 @@ class USVPathManager(Node):
                 self.points = list(zip(coordinates[::2], coordinates[1::2]))
                 self.running = True
         elif path or coordinates is None:
-            self.origin, self.points = load_waypoints(
+            # continuous_path follows ENU points: the YAML origin is not needed.
+            _, self.points = load_waypoints(
                 path or waypoint_config('ocean_world'), namespace,
             )
         else:
