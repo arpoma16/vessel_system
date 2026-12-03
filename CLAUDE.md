@@ -53,8 +53,9 @@ Los parámetros por barco (ganancias, empuje, `use_gps`...) están en `vessel_sy
 - `launch/surface_control.launch.py`: `usv_controller` + `usv_motor_mixer` por barco, en su namespace.
 - `launch/*_inspection.launch.py`, `*_fleet.launch.py`, `windturbine_takeoff.launch.py`: misiones.
 - `start_usv_tmux.sh`: sesión tmux completa (simulador + controladores). Ejecuta `--help`
-  para ver las opciones; sus flags han cambiado con los renombres de upstream. Todavía lanza
-  `waypoint_manager_node` y cita `x500wp_manager`: funcionan por los alias.
+  para ver las opciones; sus flags han cambiado con los renombres de upstream. **Aquí no se
+  usa: queda solo como referencia y no se mantiene.** Todavía lanza `waypoint_manager_node` y cita
+  `x500wp_manager`, que funcionan por los alias.
 - Rutas GPS de las misiones: `config/waypoints/*.yaml` (`waypoint_file:=...`). Los nodos ya **no
   leen** el `origin:` del YAML (usan el home de su GPS), pero la ruta debe estar en las mismas
   coordenadas que `spherical_coordinates` del mundo. Detalles en `config/waypoints/README.md` (en italiano).
